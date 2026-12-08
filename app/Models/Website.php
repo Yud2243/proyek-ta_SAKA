@@ -1,0 +1,38 @@
+<?php
+
+namespace App\Models;
+
+use App\Support\SouvenirSiteContent;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class Website extends Model
+{
+    use HasFactory;
+
+    protected $fillable = ['name', 'slug', 'domain', 'api_key', 'is_active'];
+
+    protected $casts = ['is_active' => 'boolean'];
+
+    public function hasLocalPreview(): bool
+    {
+        return config('app.env') === 'local'
+            && $this->is_active
+            && $this->domain === SouvenirSiteContent::DOMAIN;
+    }
+
+    public function admins()
+    {
+        return $this->belongsToMany(User::class, 'admin_website_access')->withTimestamps();
+    }
+
+    public function products()
+    {
+        return $this->belongsToMany(Product::class)->withTimestamps();
+    }
+
+    public function articles()
+    {
+        return $this->belongsToMany(Article::class)->withTimestamps();
+    }
+}

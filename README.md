@@ -14,8 +14,9 @@ Dashboard terpusat untuk mengelola katalog produk dan artikel pada website SAKA.
 
 ## Menjalankan aplikasi
 
-1. Jalankan `composer install` dan `npm ci`. Salin `.env.example` menjadi
-   `.env`, isi konfigurasi MySQL lokal, lalu jalankan `php artisan key:generate`.
+1. Jalankan `composer install` dan `npm ci`. Buat database MySQL `saka_hub`,
+   salin `.env.example` menjadi `.env`, lalu sesuaikan konfigurasi MySQL lokal
+   dan jalankan `php artisan key:generate`.
 2. Jalankan migrasi, buat akun demo lokal, dan hubungkan penyimpanan foto:
 
    ```powershell

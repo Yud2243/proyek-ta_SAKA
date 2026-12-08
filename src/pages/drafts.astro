@@ -1,0 +1,147 @@
+---
+import DashboardLayout from '@/layouts/DashboardLayout.astro';
+import { getSessionFromCookies } from '@/lib/auth/crypto';
+import { canAccessWebsite, hasPermission } from '@/lib/auth/rbac';
+import { readStore } from '@/lib/storage';
+
+const session = getSessionFromCookies(Astro.cookies);
+if (!session) return Astro.redirect('/login');
+
+const store = await readStore();
+const websites = store.websites.filter((w) => canAccessWebsite(session, w.id));
+const canPublish = hasPermission(session.role, 'publish:execute');
+---
+
+<DashboardLayout title="Draft Perubahan & Publikasi" activeMenu="drafts" session={session}>
+  <!-- Panel Publikasi -->
+  {canPublish && (
+    <div class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Publikasikan Perubahan ke GitHub</h2>
+          <p class="text-xs text-slate-500">Pilih website yang memiliki draft perubahan, tinjau diff di bawah, lalu jalankan Dry-Run atau Publikasi Asli.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <select id="pub-website" class="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+            {websites.map((w) => <option value={w.id}>{w.nama} ({w.domain})</option>)}
+          </select>
+          <label class="flex items-center gap-1.5 text-xs font-medium">
+            <input type="checkbox" id="pub-dryrun" checked={store.settings.defaultDryRun} class="rounded" />
+            <span>Dry-Run Mode</span>
+          </label>
+          <button id="publish-now-btn" type="button" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700">
+            Publikasikan Sekarang
+          </button>
+        </div>
+      </div>
+      <div id="pub-result" class="mt-4 hidden rounded-xl border p-3 text-xs"></div>
+    </div>
+  )}
+
+  <!-- Daftar Draft & Perbandingan Diff -->
+  <div id="drafts-list" class="space-y-4">
+    <div class="skeleton h-32 w-full"></div>
+    <div class="skeleton h-32 w-full"></div>
+  </div>
+
+  <script is:inline>
+    async function loadDrafts() {
+      const container = document.getElementById('drafts-list');
+      try {
+        const data = await window.sakaApi('/api/drafts');
+        if (!data.drafts.length) {
+          container.innerHTML = `<div class="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">Tidak ada draft perubahan yang menunggu publikasi.</div>`;
+          return;
+        }
+        container.innerHTML = data.drafts.map((d) => {
+          const diffsHtml = (d.diffs || []).length
+            ? d.diffs.map((df) => `
+              <tr class="border-t border-slate-100 dark:border-slate-800">
+                <td class="py-1.5 pr-3 font-mono font-medium">${df.field}</td>
+                <td class="py-1.5 pr-3 text-rose-600 dark:text-rose-400">${JSON.stringify(df.before)}</td>
+                <td class="py-1.5 text-emerald-600 dark:text-emerald-400">${JSON.stringify(df.after)}</td>
+              </tr>
+            `).join('')
+            : `<tr><td colspan="3" class="py-2 text-slate-400">Ringkasan aksi: ${d.summary}</td></tr>`;
+
+          return `
+            <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <span class="rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">${d.websiteName}</span>
+                  <span class="ml-2 rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-medium uppercase dark:bg-slate-800">${d.status}</span>
+                  <h3 class="mt-2 text-sm font-semibold">${d.summary}</h3>
+                  <div class="text-[11px] text-slate-500">Oleh ${d.createdBy} • ${new Date(d.createdAt).toLocaleString('id-ID')}</div>
+                </div>
+                <button type="button" class="discard-draft-btn rounded-xl border border-rose-200 px-3 py-1.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400" data-id="${d.id}">
+                  Hapus Draft
+                </button>
+              </div>
+              <div class="mt-3 overflow-x-auto rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+                <table class="w-full text-left text-[11px]">
+                  <thead>
+                    <tr class="text-slate-500">
+                      <th class="pb-1.5">Field</th>
+                      <th class="pb-1.5">Data Lama</th>
+                      <th class="pb-1.5">Data Baru</th>
+                    </tr>
+                  </thead>
+                  <tbody>${diffsHtml}</tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        document.querySelectorAll('.discard-draft-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            try {
+              await window.sakaApi(`/api/drafts?id=${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
+              window.showToast('Draft dihapus.', 'info');
+              loadDrafts();
+            } catch (err) {
+              window.showToast(err.message, 'error');
+            }
+          });
+        });
+      } catch (err) {
+        container.innerHTML = `<div class="text-xs text-rose-600">${err.message}</div>`;
+      }
+    }
+
+    document.getElementById('publish-now-btn')?.addEventListener('click', async () => {
+      const wid = document.getElementById('pub-website').value;
+      const dryRun = document.getElementById('pub-dryrun').checked;
+      const ok = await window.confirmAction({
+        title: dryRun ? 'Jalankan Dry-Run Publikasi' : 'Konfirmasi Publikasi ke GitHub',
+        message: dryRun
+          ? 'Sistem akan memvalidasi format adapter dan simulasi commit tanpa mengubah repository.'
+          : 'Perubahan katalog akan di-commit ke repository website terpilih. Lanjutkan?',
+        confirmText: dryRun ? 'Jalankan Dry-Run' : 'Publikasikan',
+      });
+      if (!ok) return;
+
+      try {
+        const res = await window.sakaApi('/api/publish', {
+          method: 'POST',
+          body: JSON.stringify({
+            websiteIds: [wid],
+            dryRun,
+            commitMessage: 'chore(catalog): publikasi pembaruan katalog dari Saka Catalog Manager',
+          }),
+        });
+        const out = res.outcomes[0];
+        const box = document.getElementById('pub-result');
+        box.className = `mt-4 rounded-xl border p-3 text-xs ${out.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200' : 'border-rose-200 bg-rose-50 text-rose-900'}`;
+        box.innerHTML = `<strong>Status: ${out.status}</strong> — ${out.message} ${out.commitSha ? `(SHA: <code>${out.commitSha.slice(0, 10)}</code>)` : ''} ${out.prUrl ? `<a href="${out.prUrl}" target="_blank" class="underline ml-2">Lihat Pull Request</a>` : ''}`;
+        box.classList.remove('hidden');
+        window.showToast(out.message, out.ok ? 'success' : 'error');
+        loadDrafts();
+      } catch (err) {
+        window.showToast(err.message, 'error');
+      }
+    });
+
+    loadDrafts();
+  </script>
+</DashboardLayout>

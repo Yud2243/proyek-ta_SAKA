@@ -1,9 +1,9 @@
 @extends('layouts.app')
 
-@section('title', 'Dashboard')
+@section('title', 'Dashboard')   
 @section('custom-heading', 'true')
 
-@section('content')
+@section('content') 
     <section class="ui-hero md:flex md:items-end md:justify-between md:gap-8">
         <div class="min-w-0">
             <h1 class="text-3xl font-extrabold tracking-tight sm:text-4xl">Pilih website</h1>

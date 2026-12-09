@@ -6,7 +6,6 @@ use App\Http\Controllers\Concerns\RecordsActivity;
 use App\Http\Controllers\Concerns\StoresCoverImages;
 use App\Http\Controllers\Concerns\UsesWebsiteContext;
 use App\Models\Article;
-use App\Support\ArticleMetadata;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -67,10 +66,10 @@ class ArticleController extends Controller
             $this->authorizeWebsitePermission('publish_article', $websiteIds);
         }
         $data += $this->coverAttributes($request, 'articles');
-        DB::transaction(function () use ($data, $websiteIds, $selectedWebsite) {
+        DB::transaction(function () use ($data, $websiteIds) {
             $article = Article::create($data);
             $article->websites()->sync($websiteIds);
-            $this->recordActivity('create', $article, "Menambahkan artikel {$article->title}.", website: $selectedWebsite);
+            $this->recordActivity('create', $article, "Menambahkan artikel {$article->title}.");
         });
 
         return redirect()->route('articles.index', $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
@@ -106,12 +105,11 @@ class ArticleController extends Controller
         }
         $data += $this->coverAttributes($request, 'articles');
         DB::transaction(function () use ($article, $data, $websiteIds, $selectedWebsite) {
-            $before = $this->activitySnapshot($article);
             $article->update($data);
             if (! $selectedWebsite) {
                 $article->websites()->sync($websiteIds);
             }
-            $this->recordActivity('update', $article, "Memperbarui artikel {$article->title}.", $before, $selectedWebsite);
+            $this->recordActivity('update', $article, "Memperbarui artikel {$article->title}.");
         });
 
         return redirect()->route('articles.index', $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
@@ -124,8 +122,8 @@ class ArticleController extends Controller
         $selectedWebsite = $this->selectedWebsite($request, $websites);
         $this->ensureContentAccess($article, $websites, $selectedWebsite);
         $this->authorizeWebsitePermission('delete_article', $article->websites->modelKeys());
-        DB::transaction(function () use ($article, $selectedWebsite) {
-            $this->recordActivity('delete', $article, "Menghapus artikel {$article->title}.", $this->activitySnapshot($article), $selectedWebsite);
+        DB::transaction(function () use ($article) {
+            $this->recordActivity('delete', $article, "Menghapus artikel {$article->title}.");
             $article->delete();
         });
 
@@ -136,7 +134,6 @@ class ArticleController extends Controller
 
     private function data(Request $request, ?Article $article = null): array
     {
-        ArticleMetadata::prepareForm($request);
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:180'],
             'slug' => ['nullable', 'string', 'max:180'],
@@ -150,7 +147,7 @@ class ArticleController extends Controller
             'published_at' => ['nullable', 'date'],
             'website_ids' => ['required', 'array', 'min:1'],
             'website_ids.*' => ['integer', 'exists:websites,id'],
-        ] + ArticleMetadata::rules());
+        ]);
 
         $data = collect($validated)->except(['website_ids', 'cover_image'])->all();
         $data['slug'] = $this->uniqueSlug($validated['slug'] ?? $article?->slug ?? $validated['title'], $article?->id);

@@ -12,7 +12,7 @@ class SitePreviewController extends Controller
     {
         abort_unless($site->hasLocalPreview(), 404);
         $user = $request->user();
-        abort_unless($user->hasWebsitePermission($site, 'view_website'), 403);
+        abort_unless($user->isSuperAdmin() || $user->websites()->whereKey($site->id)->exists(), 403);
 
         $showArticles = $type === 'artikel';
         $catalog = $showArticles ? $site->articles()->published() : $site->products()->published();

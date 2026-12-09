@@ -8,15 +8,15 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('articles', function (Blueprint $table) {
-            $table->json('editorial_metadata')->nullable();
+        Schema::table('website_repositories', function (Blueprint $table) {
+            $table->string('image_directory')->default('images');
         });
     }
 
     public function down(): void
     {
-        Schema::table('articles', function (Blueprint $table) {
-            $table->dropColumn('editorial_metadata');
+        Schema::table('website_repositories', function (Blueprint $table) {
+            $table->dropColumn('image_directory');
         });
     }
 };

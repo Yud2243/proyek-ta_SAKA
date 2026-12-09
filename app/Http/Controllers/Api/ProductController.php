@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Controllers\Concerns\RecordsActivity;
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\Website;
@@ -15,8 +15,6 @@ use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
-    use RecordsActivity;
-
     public function index(Request $request, Website $website)
     {
         $this->authorizePermission($request, $website, 'read_catalog');
@@ -63,12 +61,10 @@ class ProductController extends Controller
             $product = Product::create($data);
             $website->products()->attach($product);
             $this->storeGallery($product, $request);
-            $this->recordActivity('create', $product, "Menambahkan produk {$product->name} pada {$website->name}.", website: $website);
+            $this->recordActivity('create', $product, "Menambahkan produk {$product->name} pada {$website->name}.");
         });
 
-        $product = $this->findProduct($website, $product)->load('images');
-
-        return response()->json(['data' => $this->productData($product, $request)], 201);
+        return response()->json(['data' => $this->productData($product->load('images'), $request)], 201);
     }
 
     public function show(Request $request, Website $website, Product $product)
@@ -82,17 +78,12 @@ class ProductController extends Controller
     public function update(Request $request, Website $website, Product $product)
     {
         $this->authorizePermission($request, $website, 'update_product');
+        $this->authorizeImageUpload($request, $website);
         $product = $this->findProduct($website, $product);
-        $user = $request->user();
-        abort_unless($user->hasPermissionForWebsites($product->websites, 'update_product'), 403);
-        if ($request->hasFile('cover_image') || $request->hasFile('images')) {
-            abort_unless($user->hasPermissionForWebsites($product->websites, 'upload_product_image'), 403);
-        }
-
         $validated = $this->validateProduct($request, $website, $product);
         $data = $this->productAttributes($validated);
 
-        if (! $user->hasPermissionForWebsites($product->websites, 'publish_catalog')) {
+        if (! $request->user()->hasWebsitePermission($website, 'publish_catalog')) {
             $data['status'] = 'draft';
         }
 
@@ -114,7 +105,6 @@ class ProductController extends Controller
         }
 
         DB::transaction(function () use ($request, $website, $product, $data) {
-            $before = $this->activitySnapshot($product);
             if ($request->hasFile('cover_image')) {
                 $newPath = $this->storeImage($request, 'cover_image');
                 $oldPath = $product->cover_image;
@@ -131,12 +121,10 @@ class ProductController extends Controller
                 $this->storeGallery($product, $request);
             }
 
-            $this->recordActivity('update', $product, "Memperbarui produk {$product->name} pada {$website->name}.", $before, $website);
+            $this->recordActivity('update', $product, "Memperbarui produk {$product->name} pada {$website->name}.");
         });
 
-        $product = $this->findProduct($website, $product)->load('images');
-
-        return response()->json(['data' => $this->productData($product, $request)]);
+        return response()->json(['data' => $this->productData($product->fresh()->load('images'), $request)]);
     }
 
     public function destroy(Website $website, Product $product)
@@ -145,9 +133,9 @@ class ProductController extends Controller
         $product = $this->findProduct($website, $product);
 
         DB::transaction(function () use ($product, $website) {
-            $this->recordActivity('delete', $product, "Menghapus produk {$product->name} dari {$website->name}.", $this->activitySnapshot($product), $website);
+            $this->recordActivity('delete', $product, "Menghapus produk {$product->name} dari {$website->name}.");
             $product->websites()->detach($website);
-            if ($product->websites()->newPivotQuery()->exists()) {
+            if ($product->websites()->exists()) {
                 return;
             }
 
@@ -161,9 +149,8 @@ class ProductController extends Controller
 
     private function validateProduct(Request $request, Website $website, ?Product $product = null): array
     {
-        $websites = $product?->websites ?? [$website];
-        $canPublish = $request->user()->hasPermissionForWebsites($websites, 'publish_catalog');
-        $canUpdatePrice = $request->user()->hasPermissionForWebsites($websites, 'update_price');
+        $canPublish = $request->user()->hasWebsitePermission($website, 'publish_catalog');
+        $canUpdatePrice = $request->user()->hasWebsitePermission($website, 'update_price');
         $rules = [
             'name' => [$product ? 'sometimes' : 'required', 'string', 'max:180'],
             'slug' => ['sometimes', 'nullable', 'string', 'max:180', Rule::unique('products', 'slug')->ignore($product)],
@@ -184,10 +171,10 @@ class ProductController extends Controller
             $rules['public_price'] = ['sometimes', 'nullable', 'numeric', 'min:0', 'max:9999999999999.99'];
             $rules['public_price_max'] = ['sometimes', 'nullable', 'numeric', 'min:0', 'max:9999999999999.99'];
         } else {
-            $rules['price'] = ['missing'];
-            $rules['price_max'] = ['missing'];
-            $rules['public_price'] = ['missing'];
-            $rules['public_price_max'] = ['missing'];
+            $rules['price'] = ['prohibited'];
+            $rules['price_max'] = ['prohibited'];
+            $rules['public_price'] = ['prohibited'];
+            $rules['public_price_max'] = ['prohibited'];
         }
 
         return $request->validate($rules);
@@ -214,7 +201,6 @@ class ProductController extends Controller
             'description' => $product->description,
             'public_price' => $product->public_price !== null ? (float) $product->public_price : null,
             'public_price_max' => $product->public_price_max !== null ? (float) $product->public_price_max : null,
-            'site_public_prices' => ['mode' => $product->pivot->public_price_mode] + $product->publicPrices($product->pivot),
             'status' => $product->status,
             'cover_image_url' => $this->imageUrl($product->cover_image),
             'images' => $product->images->map(fn (ProductImage $image) => [
@@ -272,6 +258,18 @@ class ProductController extends Controller
     private function imageUrl(?string $path): ?string
     {
         return $path ? Storage::disk('public')->url($path) : null;
+    }
+
+    private function recordActivity(string $action, Product $product, string $description): void
+    {
+        ActivityLog::create([
+            'user_id' => auth()->id(),
+            'action' => $action,
+            'subject_type' => $product::class,
+            'subject_id' => $product->getKey(),
+            'description' => $description,
+            'ip_address' => request()->ip(),
+        ]);
     }
 
     private function authorizePermission(Request $request, Website $website, string $permission): void

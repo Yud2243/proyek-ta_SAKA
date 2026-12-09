@@ -18,35 +18,20 @@
                         @foreach($websites as $website)
                             <tr>
                                 <td>
-                                    <div class="flex min-w-0 items-center gap-3">
+                                    <a href="{{ route('sites.show', ['site' => $website->slug]) }}" class="flex min-w-0 items-center gap-3 rounded-lg">
                                         <span class="ui-monogram" aria-hidden="true">{{ mb_substr($website->name, 0, 1) }}</span>
-                                        <span class="min-w-0">
-                                            @if($website->trashed())
-                                                <span class="block break-words font-bold">{{ $website->name }}</span>
-                                            @else
-                                                <a href="{{ route('sites.show', ['site' => $website->slug]) }}" class="block break-words font-bold text-indigo-800">{{ $website->name }}</a>
-                                            @endif
-                                            <span class="block break-words text-xs text-slate-600">{{ $website->domain }}</span>
-                                        </span>
-                                    </div>
+                                        <span class="min-w-0"><span class="block break-words font-bold text-indigo-800">{{ $website->name }}</span><span class="block break-words text-xs text-slate-600">{{ $website->domain }}</span></span>
+                                    </a>
                                 </td>
-                                <td data-label="Status"><span class="ui-pill {{ $website->is_active && !$website->trashed() ? 'ui-pill-active' : '' }}"><span class="ui-dot" aria-hidden="true"></span>{{ $website->trashed() ? 'Diarsipkan' : ($website->is_active ? 'Aktif' : 'Nonaktif') }}</span></td>
+                                <td data-label="Status"><span class="ui-pill {{ $website->is_active ? 'ui-pill-active' : '' }}"><span class="ui-dot" aria-hidden="true"></span>{{ $website->is_active ? 'Aktif' : 'Nonaktif' }}</span></td>
                                 <td data-label="Aksi" class="text-right">
                                     <div class="inline-flex items-center gap-2 whitespace-nowrap">
-                                        @if($website->trashed())
-                                            <form method="POST" action="{{ route('websites.restore', $website) }}">
-                                                @csrf
-                                                @method('PUT')
-                                                <button class="btn-secondary">Pulihkan</button>
-                                            </form>
-                                        @else
-                                            <a href="{{ route('websites.edit', $website) }}" class="rounded-lg bg-indigo-50 px-3 py-2 font-bold text-indigo-800 hover:bg-indigo-100">Edit</a>
-                                            <form method="POST" action="{{ route('websites.destroy', $website) }}">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" onclick="return confirm('Arsipkan website dan hentikan akses API publik?')" class="rounded-lg px-3 py-2 font-semibold text-rose-700 hover:bg-rose-50">Arsipkan</button>
-                                            </form>
-                                        @endif
+                                        <a href="{{ route('websites.edit', $website) }}" class="rounded-lg bg-indigo-50 px-3 py-2 font-bold text-indigo-800 hover:bg-indigo-100">Edit</a>
+                                        <form method="POST" action="{{ route('websites.destroy', $website) }}">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" onclick="return confirm('Hapus website ini? Konten yang terhubung akan dilepas.')" class="rounded-lg px-3 py-2 font-semibold text-rose-700 hover:bg-rose-50">Hapus</button>
+                                        </form>
                                     </div>
                                 </td>
                             </tr>

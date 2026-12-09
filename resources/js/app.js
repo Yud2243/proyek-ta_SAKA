@@ -1,22 +1,5 @@
 import './bootstrap';
 
-const themeToggle = document.querySelector('[data-theme-toggle]');
-if (themeToggle) {
-    const savedTheme = localStorage.getItem('saka-theme');
-    const setTheme = (dark) => {
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        themeToggle.setAttribute('aria-pressed', String(dark));
-    };
-
-    setTheme(savedTheme ? savedTheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
-    themeToggle.hidden = false;
-    themeToggle.addEventListener('click', () => {
-        const dark = themeToggle.getAttribute('aria-pressed') !== 'true';
-        setTheme(dark);
-        localStorage.setItem('saka-theme', dark ? 'dark' : 'light');
-    });
-}
-
 const mobileMenu = document.querySelector('[data-mobile-menu]');
 if (mobileMenu) {
     document.addEventListener('click', (event) => {

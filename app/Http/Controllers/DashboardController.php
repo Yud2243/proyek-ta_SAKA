@@ -14,23 +14,21 @@ class DashboardController extends Controller
         $user = auth()->user();
         $websites = $user->isSuperAdmin()
             ? Website::orderBy('name')->get()
-            : $user->websites()->where('is_active', true)->orderBy('name')->get()
-                ->filter(fn (Website $website) => $user->hasWebsitePermission($website, 'view_website'));
-        $productSites = $websites->filter(fn (Website $website) => $user->hasWebsitePermission($website, 'read_catalog'))->modelKeys();
-        $articleSites = $websites->filter(fn (Website $website) => $user->hasWebsitePermission($website, 'read_article'))->modelKeys();
+            : $user->websites()->orderBy('name')->get();
+        $websiteIds = $websites->pluck('id');
 
         $products = Product::query()
-            ->when(! $user->isSuperAdmin(), fn ($query) => $query->whereHas('websites', fn ($sites) => $sites->whereKey($productSites)))
+            ->when(! $user->isSuperAdmin(), fn ($query) => $query->whereHas('websites', fn ($sites) => $sites->whereIn('websites.id', $websiteIds)))
             ->count();
         $articles = Article::query()
-            ->when(! $user->isSuperAdmin(), fn ($query) => $query->whereHas('websites', fn ($sites) => $sites->whereKey($articleSites)))
+            ->when(! $user->isSuperAdmin(), fn ($query) => $query->whereHas('websites', fn ($sites) => $sites->whereIn('websites.id', $websiteIds)))
             ->count();
-        $activities = ActivityLog::visibleTo($user)->with('user')
+        $activities = ActivityLog::with('user')
+            ->when(! $user->isSuperAdmin(), fn ($query) => $query->where('user_id', $user->id))
             ->latest()
             ->take(8)
             ->get();
-        $canViewActivity = $user->isSuperAdmin() || $user->websiteIdsWithActivityPermission() !== [];
 
-        return view('dashboard', compact('websites', 'products', 'articles', 'activities', 'canViewActivity'));
+        return view('dashboard', compact('websites', 'products', 'articles', 'activities'));
     }
 }

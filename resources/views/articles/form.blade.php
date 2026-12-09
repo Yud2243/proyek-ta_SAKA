@@ -49,7 +49,6 @@
                         </x-content-field>
                     </div>
                 </details>
-                @include('articles.metadata', ['metadata' => $article->editorial_metadata ?? []])
             </div>
         </section>
 

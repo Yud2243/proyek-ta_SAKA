@@ -40,6 +40,7 @@ class PublishingLifecycleTest extends TestCase
 
         $product = [
             'name' => 'Souvenir awal', 'price' => 10000, 'price_max' => 15000,
+            'public_price' => 20000, 'public_price_max' => 25000,
             'description' => 'Deskripsi awal', 'status' => 'published', 'website_ids' => [$website->id],
             'cover_image' => $this->cover('produk-awal.png'),
         ];
@@ -51,7 +52,9 @@ class PublishingLifecycleTest extends TestCase
         $this->get(route('products.edit', $createdProduct))->assertOk()->assertSee($product['description']);
         $this->getJson($productsUrl, $headers)->assertOk()
             ->assertJsonPath('data.0.name', 'Souvenir awal')
-            ->assertJsonPath('data.0.price_max', 15000)
+            ->assertJsonPath('data.0.price', 20000)
+            ->assertJsonPath('data.0.price_max', 25000)
+            ->assertJsonMissingPath('data.0.internal_price')
             ->assertJsonPath('data.0.cover_image_url', asset('storage/'.$createdProduct->cover_image));
         $product['name'] = 'Souvenir baru';
         $product['cover_image'] = $this->cover('produk-baru.png');
@@ -64,7 +67,8 @@ class PublishingLifecycleTest extends TestCase
             ->assertJsonPath('data.0.slug', 'souvenir-awal')
             ->assertJsonPath('data.0.cover_image_url', asset('storage/'.$updatedProduct->cover_image));
         $this->get(route('sites.preview', $preview + ['type' => 'produk', 'slug' => $createdProduct->slug]))
-            ->assertOk()->assertSee(asset('storage/'.$updatedProduct->cover_image));
+            ->assertOk()->assertSee(asset('storage/'.$updatedProduct->cover_image))
+            ->assertSee('Rp20.000');
         $this->from(route('products.index'))->delete(route('products.destroy', $createdProduct))->assertRedirect(route('products.index'));
         $this->getJson($productsUrl, $headers)->assertOk()->assertJsonCount(0, 'data');
 
@@ -99,6 +103,51 @@ class PublishingLifecycleTest extends TestCase
 
         $this->from(route('websites.index'))->delete(route('websites.destroy', $website))->assertRedirect(route('websites.index'));
         $this->getJson($productsUrl, $headers)->assertNotFound();
+    }
+
+    public function test_admin_without_price_permissions_cannot_read_or_change_internal_price_in_dashboard(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $site = Website::create([
+            'name' => 'Website',
+            'slug' => 'website',
+            'domain' => 'website.test',
+            'api_key' => 'website-key',
+            'is_active' => true,
+        ]);
+        $site->admins()->attach($admin, [
+            'permissions' => json_encode(['view_website', 'read_catalog', 'update_product'], JSON_THROW_ON_ERROR),
+        ]);
+        $product = Product::create([
+            'name' => 'Produk Rahasia',
+            'slug' => 'produk-rahasia',
+            'price' => 912345,
+            'public_price' => 12345,
+            'status' => 'draft',
+        ]);
+        $site->products()->attach($product);
+        $this->actingAs($admin);
+
+        $this->get(route('products.index', ['website' => $site->id]))
+            ->assertOk()
+            ->assertSee('Rp12.345')
+            ->assertDontSee('Rp912.345');
+        $this->get(route('products.edit', ['product' => $product, 'website' => $site->id]))
+            ->assertOk()
+            ->assertSee('Akses untuk melihat atau mengubah harga belum diberikan.')
+            ->assertDontSee('name="price"', false)
+            ->assertDontSee('912345');
+
+        $this->put(route('products.update', $product), [
+            'name' => $product->name,
+            'category' => null,
+            'description' => null,
+            'status' => 'draft',
+            'website_ids' => [$site->id],
+            'price' => 1,
+        ])->assertSessionHasErrors('price');
+
+        $this->assertSame('912345.00', $product->fresh()->price);
     }
 
     private function cover(string $name): UploadedFile

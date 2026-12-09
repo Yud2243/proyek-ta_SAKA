@@ -20,14 +20,33 @@
                 <x-content-field name="name" label="Nama produk" required>
                     <input class="form-input" id="name" name="name" value="{{ old('name', $product->name) }}" maxlength="180" required @error('name') aria-invalid="true" aria-describedby="name-error" @enderror>
                 </x-content-field>
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <x-content-field name="price" label="Harga (Rp)" required>
-                        <input class="form-input" type="number" min="0" step="0.01" id="price" name="price" value="{{ old('price', $product->price) }}" required @error('price') aria-invalid="true" aria-describedby="price-error" @enderror>
-                    </x-content-field>
-                    <x-content-field name="price_max" label="Harga tertinggi (opsional)" hint="Isi jika produk punya rentang harga.">
-                        <input class="form-input" type="number" min="0" step="0.01" id="price_max" name="price_max" value="{{ old('price_max', $product->price_max) }}" aria-describedby="price_max-hint @error('price_max') price_max-error @enderror" @error('price_max') aria-invalid="true" @enderror>
-                    </x-content-field>
-                </div>
+                @if($canUpdatePrice)
+                    <fieldset class="space-y-4 rounded-xl border border-slate-200 p-4">
+                        <legend class="px-1 text-sm font-bold text-slate-900">Harga internal</legend>
+                        <div class="grid gap-4 sm:grid-cols-2">
+                            <x-content-field name="price" label="Harga pokok / internal (Rp)" :required="!$product->exists">
+                                <input class="form-input" type="number" min="0" step="0.01" id="price" name="price" value="{{ old('price', $canViewInternalPrice ? $product->price : '') }}" @required(!$product->exists) @error('price') aria-invalid="true" aria-describedby="price-error" @enderror>
+                            </x-content-field>
+                            <x-content-field name="price_max" label="Batas internal tertinggi (opsional)">
+                                <input class="form-input" type="number" min="0" step="0.01" id="price_max" name="price_max" value="{{ old('price_max', $canViewInternalPrice ? $product->price_max : '') }}" @error('price_max') aria-invalid="true" aria-describedby="price_max-error" @enderror>
+                            </x-content-field>
+                        </div>
+                    </fieldset>
+                    <fieldset class="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                        <legend class="px-1 text-sm font-bold text-slate-900">Harga publik website</legend>
+                        <div class="grid gap-4 sm:grid-cols-2">
+                            <x-content-field name="public_price" label="Harga publik (Rp)">
+                                <input class="form-input" type="number" min="0" step="0.01" id="public_price" name="public_price" value="{{ old('public_price', $product->public_price) }}" @error('public_price') aria-invalid="true" aria-describedby="public_price-error" @enderror>
+                            </x-content-field>
+                            <x-content-field name="public_price_max" label="Harga publik tertinggi (opsional)">
+                                <input class="form-input" type="number" min="0" step="0.01" id="public_price_max" name="public_price_max" value="{{ old('public_price_max', $product->public_price_max) }}" @error('public_price_max') aria-invalid="true" aria-describedby="public_price_max-error" @enderror>
+                            </x-content-field>
+                        </div>
+                        <p class="text-xs text-slate-600">Hanya harga publik yang dapat dikirim ke website; harga internal tidak ikut dipublikasikan.</p>
+                    </fieldset>
+                @else
+                    <p class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">Akses untuk melihat atau mengubah harga belum diberikan.</p>
+                @endif
                 <x-content-field name="category" label="Kategori">
                     <input class="form-input" id="category" name="category" value="{{ old('category', $product->category) }}" maxlength="100">
                 </x-content-field>
@@ -66,4 +85,43 @@
             <button class="btn-primary w-full" type="submit" @disabled($websites->isEmpty())>{{ $product->exists ? 'Simpan perubahan' : 'Simpan produk' }}</button>
         </aside>
     </form>
+
+    @if($product->exists && $selectedWebsite && auth()->user()->hasWebsitePermission($selectedWebsite, 'update_price')
+        && ($product->status !== 'published' || auth()->user()->hasWebsitePermission($selectedWebsite, 'publish_catalog')))
+        @php($sitePrice = $product->websites->find($selectedWebsite->id)->pivot)
+        <form method="POST" action="{{ route('sites.products.public-price.update', ['website' => $selectedWebsite->slug, 'product' => $product]) }}" class="ui-panel mt-5 max-w-3xl">
+            @csrf
+            @method('PUT')
+            <div class="ui-panel-header">
+                <h2 class="ui-panel-title">Harga publik untuk {{ $selectedWebsite->name }}</h2>
+            </div>
+            <div class="ui-form-card">
+                <label class="form-label" for="site_price_mode">Aturan harga</label>
+                <select class="form-input" id="site_price_mode" name="site_price_mode">
+                    @foreach(\App\Models\Product::PUBLIC_PRICE_MODES as $mode => $label)
+                        <option value="{{ $mode }}" @selected(old('site_price_mode', $sitePrice->public_price_mode) === $mode)>{{ $label }}</option>
+                    @endforeach
+                </select>
+                <p class="text-sm text-slate-600">Isi nilai berikut saat memilih harga khusus website.</p>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label class="form-label" for="site_price">Harga khusus (Rp)</label>
+                        <input class="form-input" id="site_price" name="site_price" type="number" step="0.01" min="0" value="{{ old('site_price', $sitePrice->public_price_override) }}">
+                    </div>
+                    <div>
+                        <label class="form-label" for="site_price_max">Harga khusus tertinggi (Rp)</label>
+                        <input class="form-input" id="site_price_max" name="site_price_max" type="number" step="0.01" min="0" value="{{ old('site_price_max', $sitePrice->public_price_max_override) }}">
+                    </div>
+                </div>
+                @if($errors->sitePrice->any())
+                    <ul class="text-sm text-rose-700" role="alert">
+                        @foreach($errors->sitePrice->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                @endif
+                <button class="btn-primary w-fit" type="submit">Simpan harga website</button>
+            </div>
+        </form>
+    @endif
 @endsection

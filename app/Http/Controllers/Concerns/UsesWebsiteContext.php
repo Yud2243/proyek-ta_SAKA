@@ -40,4 +40,26 @@ trait UsesWebsiteContext
             abort_unless($content->websites->isNotEmpty() && $content->websites->diff($websites)->isEmpty(), 403);
         }
     }
+
+    private function websitesWithPermission(Collection $websites, string $permission): Collection
+    {
+        return $websites->filter(
+            fn (Website $website) => auth()->user()->hasWebsitePermission($website, $permission)
+        )->values();
+    }
+
+    private function authorizeWebsitePermission(string $permission, array $websiteIds): void
+    {
+        if (auth()->user()->isSuperAdmin()) {
+            return;
+        }
+
+        $scopedWebsites = Website::whereIn('id', $websiteIds)->get();
+        abort_unless(
+            $websiteIds !== []
+                && $scopedWebsites->count() === count(array_unique($websiteIds))
+                && $scopedWebsites->every(fn (Website $website) => auth()->user()->hasWebsitePermission($website, $permission)),
+            403
+        );
+    }
 }

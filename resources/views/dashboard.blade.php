@@ -25,7 +25,7 @@
                 @endif
             </div>
             <div class="p-4 sm:p-5">
-                @if($websites->count() > 4)
+                @if($websites->isNotEmpty())
                     <div class="mb-4" data-site-search hidden>
                         <label class="form-label" for="site-search">Cari website</label>
                         <input class="form-input" type="search" id="site-search" placeholder="Nama atau domain website">
@@ -60,7 +60,12 @@
         </section>
 
         <section class="ui-panel" aria-labelledby="activity-title">
-            <div class="ui-panel-header"><h2 class="ui-panel-title" id="activity-title">Aktivitas terbaru</h2></div>
+            <div class="ui-panel-header">
+                <h2 class="ui-panel-title" id="activity-title">Aktivitas terbaru</h2>
+                @if($canViewActivity)
+                    <a class="ui-link" href="{{ route('activity.index') }}">Lihat riwayat</a>
+                @endif
+            </div>
             <ul class="divide-y divide-slate-100 px-5">
                 @forelse($activities as $activity)
                     <li class="flex gap-3 py-3.5">

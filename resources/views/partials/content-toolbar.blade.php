@@ -18,5 +18,7 @@
             <button class="btn-secondary" type="submit">Terapkan</button>
         </form>
     @endif
-    <a href="{{ route($resource.'.create', $websiteParams) }}" class="btn-primary"><span aria-hidden="true">+</span> {{ $addLabel }}</a>
+    @if($canCreate ?? true)
+        <a href="{{ route($resource.'.create', $websiteParams) }}" class="btn-primary"><span aria-hidden="true">+</span> {{ $addLabel }}</a>
+    @endif
 </div>

@@ -35,4 +35,8 @@
         @endif
         <button class="btn-primary" type="submit">{{ $website->exists ? 'Simpan perubahan' : 'Simpan website' }}</button>
     </form>
+
+    @if($website->exists)
+        @include('websites.repository', ['repository' => $website->repository])
+    @endif
 @endsection

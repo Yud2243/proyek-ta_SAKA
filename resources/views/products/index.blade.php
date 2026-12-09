@@ -4,7 +4,7 @@
 
 @section('content')
     @php($websiteParams = $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
-    @include('partials.content-toolbar', ['resource' => 'products', 'addLabel' => 'Tambah produk'])
+    @include('partials.content-toolbar', ['resource' => 'products', 'addLabel' => 'Tambah produk', 'canCreate' => $canCreateProduct])
 
     <section class="ui-panel" aria-label="Daftar produk">
         @if($products->isEmpty())
@@ -36,7 +36,7 @@
                                     </div>
                                 </td>
                                 <td data-label="Harga" class="whitespace-nowrap font-semibold tabular-nums text-slate-800">
-                                    <span>@include('partials.preview-price', ['product' => $product])</span>
+                                    <span>@include('partials.preview-price', ['product' => $product, 'useInternalPrice' => $canViewInternalPrice])</span>
                                 </td>
                                 @unless($selectedWebsite)
                                     <td data-label="Website" class="text-slate-700"><span>{{ $product->websites->pluck('name')->join(', ') ?: '—' }}</span></td>

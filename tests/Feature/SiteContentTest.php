@@ -18,12 +18,21 @@ class SiteContentTest extends TestCase
         $site = $this->website('souvenir-pernikahan', 'souvenirpernikahan.web.id');
         $other = $this->website('website-lain', 'lain.test');
         $admin = User::factory()->create(['role' => 'admin']);
-        $admin->websites()->attach($site);
+        $admin->websites()->attach($site, [
+            'permissions' => json_encode([
+                'view_website',
+                'read_article',
+                'create_article',
+                'update_article',
+                'delete_article',
+                'publish_article',
+            ], JSON_THROW_ON_ERROR),
+        ]);
         $unrelated = $other->articles()->create(['title' => 'Artikel website lain', 'slug' => 'artikel-lain', 'content' => 'Isi']);
 
         $this->actingAs($admin)->get(route('dashboard'))->assertOk()->assertSee($site->domain)->assertDontSee($other->domain);
         $this->get(route('sites.show', ['site' => $site->slug]))->assertOk()
-            ->assertSee('Lihat Website')->assertSee('Kelola Katalog Produk')->assertSee('Kelola Artikel')
+            ->assertSee('Lihat Website')->assertDontSee('Kelola Katalog Produk')->assertSee('Kelola Artikel')
             ->assertSee(route('articles.index', ['website' => $site->id]));
         $this->get(route('sites.show', ['site' => $other->slug]))->assertForbidden();
         $this->get(route('articles.create', ['website' => $other->id]))->assertForbidden();
@@ -55,7 +64,12 @@ class SiteContentTest extends TestCase
         $site = $this->website('a', 'a.test');
         $other = $this->website('b', 'b.test');
         $admin = User::factory()->create(['role' => 'admin']);
-        $admin->websites()->attach([$site->id, $other->id]);
+        $admin->websites()->attach($site, [
+            'permissions' => json_encode(['read_catalog', 'create_product', 'update_product', 'update_price'], JSON_THROW_ON_ERROR),
+        ]);
+        $admin->websites()->attach($other, [
+            'permissions' => json_encode(['read_catalog', 'create_product', 'update_product', 'update_price'], JSON_THROW_ON_ERROR),
+        ]);
         $this->actingAs($admin);
 
         $params = ['website' => $site->id];
@@ -78,7 +92,16 @@ class SiteContentTest extends TestCase
         $site = $this->website('souvenir-pernikahan', 'souvenirpernikahan.web.id');
         $other = $this->website('website-lain', 'lain.test');
         $admin = User::factory()->create(['role' => 'admin']);
-        $admin->websites()->attach($site);
+        $site->admins()->attach($admin, [
+            'permissions' => json_encode([
+                'view_website',
+                'read_catalog',
+                'create_product',
+                'update_product',
+                'update_price',
+                'publish_catalog',
+            ], JSON_THROW_ON_ERROR),
+        ]);
         $other->products()->create(['name' => 'Produk website lain', 'slug' => 'produk-lain', 'price' => 10000, 'status' => 'published']);
         $base = ['site' => $site->slug, 'type' => 'produk'];
         $detail = route('sites.preview', $base + ['slug' => 'souvenir-uji']);
@@ -87,7 +110,13 @@ class SiteContentTest extends TestCase
 
         $this->actingAs($admin);
         $siteParams = ['website' => $site->id];
-        $product = ['name' => 'Souvenir Uji', 'description' => 'Deskripsi awal', 'price' => 12500, 'status' => 'published'];
+        $product = [
+            'name' => 'Souvenir Uji',
+            'description' => 'Deskripsi awal',
+            'price' => 12500,
+            'public_price' => 12500,
+            'status' => 'published',
+        ];
         $this->post(route('products.store', $siteParams), $product)->assertRedirect(route('products.index', $siteParams));
         $this->get(route('products.index', $siteParams))->assertOk()->assertSee($detail);
         $this->get(route('sites.preview', $base))->assertOk()->assertSee('Souvenir Uji')->assertDontSee('Produk website lain');
@@ -106,6 +135,39 @@ class SiteContentTest extends TestCase
 
         config(['app.env' => 'production']);
         $this->get(route('sites.preview', $base))->assertNotFound();
+    }
+
+    public function test_dashboard_product_routes_enforce_website_permissions(): void
+    {
+        $site = $this->website('read-only', 'read-only.test');
+        $admin = User::factory()->create(['role' => 'admin']);
+        $site->admins()->attach($admin, [
+            'permissions' => json_encode(['read_catalog'], JSON_THROW_ON_ERROR),
+        ]);
+        $product = $site->products()->create([
+            'name' => 'Produk hanya baca',
+            'slug' => 'produk-hanya-baca',
+            'price' => 99999,
+            'public_price' => 12999,
+            'status' => 'draft',
+        ]);
+        $this->actingAs($admin);
+
+        $this->get(route('products.index', ['website' => $site->id]))
+            ->assertOk()
+            ->assertSee($product->name)
+            ->assertSee('Rp12.999')
+            ->assertDontSee('Rp99.999')
+            ->assertDontSee(route('products.edit', ['product' => $product, 'website' => $site->id]));
+        $this->get(route('products.create', ['website' => $site->id]))->assertForbidden();
+        $this->get(route('products.edit', ['product' => $product, 'website' => $site->id]))->assertForbidden();
+        $this->delete(route('products.destroy', ['product' => $product, 'website' => $site->id]))->assertForbidden();
+        $this->post(route('products.store', ['website' => $site->id]), [
+            'name' => 'Unauthorized',
+            'status' => 'draft',
+        ])->assertForbidden();
+
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'name' => $product->name]);
     }
 
     private function website(string $slug, string $domain): Website

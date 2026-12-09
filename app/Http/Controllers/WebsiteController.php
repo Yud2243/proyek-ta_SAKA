@@ -14,7 +14,7 @@ class WebsiteController extends Controller
 
     public function index()
     {
-        return view('websites.index', ['websites' => Website::latest()->paginate(10)]);
+        return view('websites.index', ['websites' => Website::withTrashed()->latest()->paginate(10)]);
     }
 
     public function create()
@@ -34,28 +34,42 @@ class WebsiteController extends Controller
 
     public function edit(Website $website)
     {
+        $website->load('repository');
+
         return view('websites.form', compact('website'));
     }
 
     public function update(Request $request, Website $website)
     {
+        $before = $this->activitySnapshot($website);
         $data = $this->validated($request, $website);
         if ($request->boolean('regenerate_api_key')) {
             $data['api_key'] = Str::random(48);
         }
         $website->update($data);
-        $this->recordActivity('update', $website, "Memperbarui website {$website->name}.");
+        $this->recordActivity('update', $website, "Memperbarui website {$website->name}.", $before);
 
         return redirect()->route('websites.index')->with('success', 'Website berhasil diperbarui.');
     }
 
     public function destroy(Website $website)
     {
-        $name = $website->name;
-        $this->recordActivity('delete', $website, "Menghapus website {$name}.");
+        $before = $this->activitySnapshot($website);
         $website->delete();
+        $this->recordActivity('archive', $website, "Mengarsipkan website {$website->name}.", $before);
 
-        return back()->with('success', 'Website berhasil dihapus.');
+        return back()->with('success', 'Website berhasil diarsipkan.');
+    }
+
+    public function restore(Website $website)
+    {
+        abort_unless($website->trashed(), 404);
+        $before = $this->activitySnapshot($website);
+        $website->is_active = false;
+        $website->restore();
+        $this->recordActivity('restore', $website, "Memulihkan website {$website->name} sebagai nonaktif.", $before);
+
+        return back()->with('success', 'Website dipulihkan sebagai nonaktif.');
     }
 
     private function validated(Request $request, ?Website $website = null): array

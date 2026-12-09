@@ -4,7 +4,7 @@
 
 @section('content')
     @php($websiteParams = $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
-    @include('partials.content-toolbar', ['resource' => 'articles', 'addLabel' => 'Tambah artikel'])
+    @include('partials.content-toolbar', ['resource' => 'articles', 'addLabel' => 'Tambah artikel', 'canCreate' => $canCreateArticle])
 
     <section class="ui-panel" aria-label="Daftar artikel">
         @if($articles->isEmpty())

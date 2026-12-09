@@ -23,26 +23,18 @@
                                         <div class="min-w-0"><p class="break-words font-bold text-slate-900">{{ $user->name }}</p><p class="break-words text-xs text-slate-600">{{ $user->email }}</p></div>
                                     </div>
                                 </td>
-                                <td data-label="Peran"><span class="ui-pill {{ $user->isSuperAdmin() ? '!bg-indigo-50 !text-indigo-800' : '' }}">{{ $user->isSuperAdmin() ? 'Super Admin' : 'Admin' }}</span>@if($user->trashed()) <span class="ui-pill">Diarsipkan</span>@endif</td>
+                                <td data-label="Peran"><span class="ui-pill {{ $user->isSuperAdmin() ? '!bg-indigo-50 !text-indigo-800' : '' }}">{{ $user->isSuperAdmin() ? 'Super Admin' : 'Admin' }}</span></td>
                                 <td data-label="Akses website" class="text-slate-700"><span>{{ $user->isSuperAdmin() ? 'Seluruh website' : ($user->websites->pluck('name')->join(', ') ?: 'Belum diberikan akses') }}</span></td>
                                 <td data-label="Aksi" class="text-right">
                                     <div class="inline-flex items-center gap-2 whitespace-nowrap">
-                                        @if($user->trashed())
-                                            <form method="POST" action="{{ route('users.restore', $user) }}">
+                                        <a href="{{ route('users.edit', $user) }}" class="rounded-lg bg-indigo-50 px-3 py-2 font-bold text-indigo-800 hover:bg-indigo-100">Edit</a>
+                                        @unless($user->is(auth()->user()))
+                                            <form method="POST" action="{{ route('users.destroy', $user) }}">
                                                 @csrf
-                                                @method('PUT')
-                                                <button class="btn-secondary">Pulihkan</button>
+                                                @method('DELETE')
+                                                <button type="submit" onclick="return confirm('Hapus akun ini?')" class="rounded-lg px-3 py-2 font-semibold text-rose-700 hover:bg-rose-50">Hapus</button>
                                             </form>
-                                        @else
-                                            <a href="{{ route('users.edit', $user) }}" class="rounded-lg bg-indigo-50 px-3 py-2 font-bold text-indigo-800 hover:bg-indigo-100">Edit</a>
-                                            @unless($user->is(auth()->user()))
-                                                <form method="POST" action="{{ route('users.destroy', $user) }}">
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <button type="submit" onclick="return confirm('Arsipkan akun ini dan cabut token API-nya?')" class="rounded-lg px-3 py-2 font-semibold text-rose-700 hover:bg-rose-50">Arsipkan</button>
-                                                </form>
-                                            @endunless
-                                        @endif
+                                        @endunless
                                     </div>
                                 </td>
                             </tr>

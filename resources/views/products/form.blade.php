@@ -85,43 +85,4 @@
             <button class="btn-primary w-full" type="submit" @disabled($websites->isEmpty())>{{ $product->exists ? 'Simpan perubahan' : 'Simpan produk' }}</button>
         </aside>
     </form>
-
-    @if($product->exists && $selectedWebsite && auth()->user()->hasWebsitePermission($selectedWebsite, 'update_price')
-        && ($product->status !== 'published' || auth()->user()->hasWebsitePermission($selectedWebsite, 'publish_catalog')))
-        @php($sitePrice = $product->websites->find($selectedWebsite->id)->pivot)
-        <form method="POST" action="{{ route('sites.products.public-price.update', ['website' => $selectedWebsite->slug, 'product' => $product]) }}" class="ui-panel mt-5 max-w-3xl">
-            @csrf
-            @method('PUT')
-            <div class="ui-panel-header">
-                <h2 class="ui-panel-title">Harga publik untuk {{ $selectedWebsite->name }}</h2>
-            </div>
-            <div class="ui-form-card">
-                <label class="form-label" for="site_price_mode">Aturan harga</label>
-                <select class="form-input" id="site_price_mode" name="site_price_mode">
-                    @foreach(\App\Models\Product::PUBLIC_PRICE_MODES as $mode => $label)
-                        <option value="{{ $mode }}" @selected(old('site_price_mode', $sitePrice->public_price_mode) === $mode)>{{ $label }}</option>
-                    @endforeach
-                </select>
-                <p class="text-sm text-slate-600">Isi nilai berikut saat memilih harga khusus website.</p>
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <div>
-                        <label class="form-label" for="site_price">Harga khusus (Rp)</label>
-                        <input class="form-input" id="site_price" name="site_price" type="number" step="0.01" min="0" value="{{ old('site_price', $sitePrice->public_price_override) }}">
-                    </div>
-                    <div>
-                        <label class="form-label" for="site_price_max">Harga khusus tertinggi (Rp)</label>
-                        <input class="form-input" id="site_price_max" name="site_price_max" type="number" step="0.01" min="0" value="{{ old('site_price_max', $sitePrice->public_price_max_override) }}">
-                    </div>
-                </div>
-                @if($errors->sitePrice->any())
-                    <ul class="text-sm text-rose-700" role="alert">
-                        @foreach($errors->sitePrice->all() as $error)
-                            <li>{{ $error }}</li>
-                        @endforeach
-                    </ul>
-                @endif
-                <button class="btn-primary w-fit" type="submit">Simpan harga website</button>
-            </div>
-        </form>
-    @endif
 @endsection

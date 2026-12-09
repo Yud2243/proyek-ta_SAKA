@@ -2,7 +2,6 @@
     $siteRoute = ['site' => $site->slug];
     $type = $showArticles ? 'artikel' : 'produk';
     $heading = $item ? ($showArticles ? $item->title : $item->name) : ($showArticles ? 'Artikel' : 'Katalog souvenir');
-    $articleMetadata = $showArticles && $item ? $item->publicMetadata() : [];
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -11,9 +10,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex,nofollow">
     <title>{{ $heading }} · {{ $site->name }}</title>
-    @if(!empty($articleMetadata['json_ld']))
-        <script type="application/ld+json">{!! json_encode($articleMetadata['json_ld'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!}</script>
-    @endif
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
         body { background: #faf5ee; color: #2b1d18; }
@@ -63,33 +59,15 @@
             <h1>{{ $heading }}</h1>
             @if($item?->category)<p class="preview-muted mt-2">{{ $item->category }}</p>@endif
             @if($item && !$showArticles)
-                <p class="preview-price mt-3">@include('partials.preview-price', ['product' => $item, 'placement' => $item->pivot])</p>
+                <p class="preview-price mt-3">@include('partials.preview-price', ['product' => $item])</p>
             @endif
         </div>
 
         @if($item)
             <article class="preview-detail">
-                @if($item->cover_image)<img src="{{ asset('storage/'.$item->cover_image) }}" alt="{{ $articleMetadata['cover_alt_text'] ?? $heading }}">@endif
+                @if($item->cover_image)<img src="{{ asset('storage/'.$item->cover_image) }}" alt="{{ $heading }}">@endif
                 @php($description = $showArticles ? $item->content : $item->description)
                 @if($description)<div class="preview-copy">{{ $description }}</div>@endif
-                @if(!empty($articleMetadata['faq']))
-                    <section aria-labelledby="preview-faq">
-                        <h2 id="preview-faq" class="font-bold">Pertanyaan yang sering diajukan</h2>
-                        @foreach($articleMetadata['faq'] as $entry)
-                            <details class="mt-2">
-                                <summary>{{ $entry['question'] }}</summary>
-                                <p>{{ $entry['answer'] }}</p>
-                            </details>
-                        @endforeach
-                    </section>
-                @endif
-                @if(!empty($articleMetadata['internal_links']))
-                    <ul class="space-y-2">
-                        @foreach($articleMetadata['internal_links'] as $link)
-                            <li><a class="preview-href" href="{{ $link['url'] }}">{{ $link['label'] }}</a></li>
-                        @endforeach
-                    </ul>
-                @endif
             </article>
         @elseif($items->isEmpty())
             <p class="preview-muted">Belum ada {{ $showArticles ? 'artikel' : 'produk' }} yang dipublikasikan untuk website ini.</p>
@@ -105,7 +83,7 @@
                             @if($showArticles && $entry->excerpt)
                                 <p class="preview-muted">{{ \Illuminate\Support\Str::limit($entry->excerpt, 130) }}</p>
                             @elseif(!$showArticles)
-                                <p class="preview-price">@include('partials.preview-price', ['product' => $entry, 'placement' => $entry->pivot])</p>
+                                <p class="preview-price">@include('partials.preview-price', ['product' => $entry])</p>
                             @endif
                         </div>
                     </article>

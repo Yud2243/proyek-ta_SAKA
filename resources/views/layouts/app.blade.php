@@ -6,9 +6,10 @@
     <title>@yield('title', 'Dashboard') · SAKA Hub</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body>
+<body class="app-surface">
     @php($account = auth()->user())
     @php($roleLabel = $account->isSuperAdmin() ? 'Super Admin' : 'Admin')
+    @php($navigationPermissions = $account->activeWebsitePermissions())
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:p-3">Ke konten utama</a>
 
     <aside class="ui-sidebar">
@@ -47,9 +48,10 @@
                 <span>SAKA Hub</span>
             </a>
             <div class="flex items-center gap-2 sm:gap-3">
+                <button type="button" hidden data-theme-toggle aria-label="Mode gelap" aria-pressed="false" class="btn-secondary !min-h-11 !min-w-11 !p-2" title="Mode gelap"><span aria-hidden="true">◐</span></button>
                 <span class="ui-pill !bg-indigo-50 !text-indigo-900">{{ $roleLabel }}</span>
                 <details class="ui-mobile-menu" data-mobile-menu>
-                    <summary class="btn-secondary !min-h-9 !rounded-lg !px-3 !py-1.5">Menu <span aria-hidden="true">⌄</span></summary>
+                    <summary class="btn-secondary !rounded-lg !px-3 !py-1.5">Menu <span aria-hidden="true">⌄</span></summary>
                     <div class="ui-mobile-menu-panel">
                         @include('partials.navigation')
                         <form method="POST" action="{{ route('logout') }}" class="mt-2 border-t border-white/15 pt-2">

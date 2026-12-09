@@ -76,10 +76,10 @@ class ProductController extends Controller
             $this->authorizeWebsitePermission('publish_catalog', $websiteIds);
         }
         $data += $this->coverAttributes($request, 'products');
-        DB::transaction(function () use ($data, $websiteIds) {
+        DB::transaction(function () use ($data, $websiteIds, $selectedWebsite) {
             $product = Product::create($data);
             $product->websites()->sync($websiteIds);
-            $this->recordActivity('create', $product, "Menambahkan produk {$product->name}.");
+            $this->recordActivity('create', $product, "Menambahkan produk {$product->name}.", website: $selectedWebsite);
         });
 
         return redirect()->route('products.index', $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
@@ -123,11 +123,12 @@ class ProductController extends Controller
         }
         $data += $this->coverAttributes($request, 'products');
         DB::transaction(function () use ($product, $data, $websiteIds, $selectedWebsite) {
+            $before = $this->activitySnapshot($product);
             $product->update($data);
             if (! $selectedWebsite) {
                 $product->websites()->sync($websiteIds);
             }
-            $this->recordActivity('update', $product, "Memperbarui produk {$product->name}.");
+            $this->recordActivity('update', $product, "Memperbarui produk {$product->name}.", $before, $selectedWebsite);
         });
 
         return redirect()->route('products.index', $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
@@ -140,8 +141,8 @@ class ProductController extends Controller
         $selectedWebsite = $this->selectedWebsite($request, $websites);
         $this->ensureContentAccess($product, $websites, $selectedWebsite);
         $this->authorizeWebsitePermission('delete_product', $product->websites->modelKeys());
-        DB::transaction(function () use ($product) {
-            $this->recordActivity('delete', $product, "Menghapus produk {$product->name}.");
+        DB::transaction(function () use ($product, $selectedWebsite) {
+            $this->recordActivity('delete', $product, "Menghapus produk {$product->name}.", $this->activitySnapshot($product), $selectedWebsite);
             $product->delete();
         });
 
@@ -169,10 +170,10 @@ class ProductController extends Controller
             'slug' => ['nullable', 'string', 'max:180'],
             'sku' => ['nullable', 'string', 'max:80', Rule::unique('products', 'sku')->ignore($product)],
             'category' => ['nullable', 'string', 'max:100'],
-            'price' => $canUpdatePrice ? [$product ? 'sometimes' : 'required', 'nullable', 'numeric', 'min:0', 'max:9999999999999.99'] : ['prohibited'],
-            'price_max' => $canUpdatePrice ? ['nullable', 'numeric', 'max:9999999999999.99', 'gte:price'] : ['prohibited'],
-            'public_price' => $canUpdatePrice ? ['nullable', 'numeric', 'min:0', 'max:9999999999999.99'] : ['prohibited'],
-            'public_price_max' => $canUpdatePrice ? ['nullable', 'numeric', 'min:0', 'max:9999999999999.99', 'gte:public_price'] : ['prohibited'],
+            'price' => $canUpdatePrice ? [$product ? 'sometimes' : 'required', 'nullable', 'numeric', 'min:0', 'max:9999999999999.99'] : ['missing'],
+            'price_max' => $canUpdatePrice ? ['nullable', 'numeric', 'max:9999999999999.99', 'gte:price'] : ['missing'],
+            'public_price' => $canUpdatePrice ? ['nullable', 'numeric', 'min:0', 'max:9999999999999.99'] : ['missing'],
+            'public_price_max' => $canUpdatePrice ? ['nullable', 'numeric', 'min:0', 'max:9999999999999.99', 'gte:public_price'] : ['missing'],
             'description' => ['nullable', 'string'],
             'cover_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'status' => ['required', Rule::in(['draft', 'published'])],

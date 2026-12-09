@@ -2,20 +2,14 @@
 
 Dashboard terpusat untuk mengelola katalog produk dan artikel pada website SAKA. Aplikasi ini dibangun dengan Laravel 10, Blade, Tailwind CSS, MySQL, dan REST API.
 
-Catatan arsitektur dan status kebutuhan tersedia di [PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md),
-[TASKS.md](./TASKS.md), dan [docs/system-design.md](./docs/system-design.md).
-Dokumen tersebut menandai fitur yang belum selesai secara eksplisit; integrasi
-GitHub saat ini belum memverifikasi keberhasilan deployment website.
+Lihat [konteks proyek](PROJECT_CONTEXT.md), [status pengerjaan](TASKS.md), dan [desain sistem](docs/system-design.md).
 
 ## Fitur
 
 - Login berbasis peran: **Super Admin** dan **Admin**.
-- CRUD website beserta API key untuk integrasi dan konfigurasi repository GitHub
-  khusus Super Admin (owner, repository, branch, folder konten/media, dan mapping
-  field JSON). Token GitHub tidak pernah dimasukkan ke formulir atau dikirim ke
-  browser.
+- CRUD website beserta API key untuk integrasi.
 - CRUD produk: harga, deskripsi, foto utama, status, dan relasi ke satu atau beberapa website.
-- Harga katalog dipisah menjadi harga internal dan harga publik; API website hanya mengirim harga publik.
+- Harga publik diatur terpisah dari harga internal dan dipakai oleh API katalog serta pratinjau lokal.
 - CRUD artikel: konten, thumbnail, status publikasi, tanggal publikasi, serta metadata SEO.
 - Pengaturan akses Admin per website.
 - Riwayat aktivitas pengguna.
@@ -33,13 +27,16 @@ GitHub saat ini belum memverifikasi keberhasilan deployment website.
    C:\laragon\bin\php\php-8.1.10-Win32-vs16-x64\php.exe artisan storage:link
    ```
 
-3. Untuk pengembangan aset Tailwind:
+3. Buat file CSS dan JavaScript yang disajikan langsung oleh Laravel:
 
    ```powershell
-   npm run dev
+   npm run build
    ```
 
-   Atau buat aset produksi dengan `npm run build`.
+   Jalankan lagi setelah mengubah CSS, JavaScript, atau kelas Tailwind di Blade.
+   Untuk pengembangan dengan pembaruan otomatis, atur `SAKA_VITE_HMR=true` di
+   `.env` lokal dan jalankan `npm run dev`. Kembalikan ke `false` untuk memakai
+   file build dari Laragon.
 
 4. Buka domain proyek melalui Laragon, atau jalankan:
 
@@ -73,6 +70,11 @@ lokal dan melewati konten yang sudah terdaftar. Dari dashboard, pilih website
 dan buka **Pratinjau lokal** untuk memeriksa konten terbit. Contoh sambungan
 untuk situs publik ada di [folder pilot Vercel](integrations/souvenir-pilot/README.md).
 
+Pada **Website → Edit → Repo GitHub**, Super Admin bisa menyimpan pemilik repo, nama,
+cabang, dan folder konten lalu mengecek akses baca. Repo publik dapat diperiksa
+tanpa token. Untuk repo privat yang diizinkan, konfigurasi `GITHUB_TOKEN` di
+lingkungan server. Pemeriksaan ini hanya mengambil daftar file.
+
 ## API katalog
 
 ### API dashboard CMS
@@ -97,19 +99,26 @@ DELETE /api/v1/websites/{website-slug}/products/{product-id}
 
 GET    /api/v1/websites/{website-slug}/articles
 POST   /api/v1/websites/{website-slug}/articles
-POST   /api/v1/websites/{website-slug}/articles/{article-id}/publish
 GET    /api/v1/websites/{website-slug}/articles/{article-id}
 PUT    /api/v1/websites/{website-slug}/articles/{article-id}
 DELETE /api/v1/websites/{website-slug}/articles/{article-id}
 POST   /api/v1/websites/{website-slug}/articles/import-markdown
+POST   /api/v1/websites/{website-slug}/articles/{article-id}/publish
 
 PUT    /api/v1/websites/{website-slug}/admins/{user-id}/permissions
 DELETE /api/v1/websites/{website-slug}/admins/{user-id}
 GET    /api/v1/websites/{website-slug}/repository
 PUT    /api/v1/websites/{website-slug}/repository
+POST   /api/v1/websites/{website-slug}/repository/check
 GET    /api/v1/websites/{website-slug}/repository/json?path=products/catalog.json
 PUT    /api/v1/websites/{website-slug}/repository/json
+PATCH  /api/v1/websites/{website-slug}/repository/json/records/{index}
 POST   /api/v1/websites/{website-slug}/repository/images
+GET    /api/v1/websites/{website-slug}/repository/publications
+POST   /api/v1/websites/{website-slug}/repository/publications/{publication-id}/check
+PUT    /api/v1/websites/{website-slug}/products/{product-id}/public-price
+GET    /api/v1/activity
+GET    /api/v1/activity.csv
 ```
 
 Contoh login:
@@ -122,27 +131,18 @@ Contoh login:
 ```
 
 Gunakan `Authorization: Bearer {access_token}` untuk endpoint lainnya.
-Super Admin mengatur permission Admin per website lewat halaman Pengguna &
-akses atau endpoint permissions.
-Permission yang tersedia: `view_website`, `read_catalog`, `create_product`,
-`update_product`, `delete_product`, `view_internal_price`, `update_price`,
-`upload_product_image`, `read_json`, `read_article`, `create_article`,
-`update_article`, `delete_article`, `import_markdown`, `upload_article_image`,
-`publish_catalog`, `publish_article`, dan `view_own_activity`. Permission dicek
-di backend dashboard dan API; akses Admin yang belum diberi permission ditolak.
+Super Admin mengatur izin Admin per website lewat halaman Pengguna atau
+endpoint permissions. Aplikasi memeriksa izin baca, buat, edit, hapus, unggah,
+harga, dan publikasi secara terpisah. Perubahan pada produk atau artikel yang
+dipakai bersama memerlukan izin yang sesuai pada setiap website terkait.
+Edit lewat API tanpa izin publikasi menyimpan konten sebagai draft. Rincian
+izin tersedia di [desain sistem](docs/system-design.md).
 
-Admin tanpa `view_internal_price` tidak menerima harga pada payload produk.
-JSON Reader menyamarkan field harga dan tidak mengirim `raw_json` untuk Admin
-tanpa permission harga. Admin tanpa `publish_catalog` atau `publish_article`
-hanya dapat menyimpan draft; edit konten yang sudah tayang mengembalikannya ke
-draft. Super Admin memperoleh semua permission dan dapat memilih semua website
-aktif.
-
-Produk menyimpan `price`/`price_max` sebagai harga internal dan
-`public_price`/`public_price_max` sebagai harga yang boleh ditampilkan website.
-API website dan pratinjau lokal hanya menggunakan harga publik. Migrasi harga
-publik baru tidak menyalin nilai harga lama; Super Admin harus mengisi harga
-publik secara sengaja agar data internal lama tidak terpublikasi otomatis.
+Harga internal hanya muncul pada respons CMS untuk akun dengan izin
+`view_internal_price`. API katalog dan pratinjau lokal memakai `public_price`
+dan `public_price_max`, yang perlu diisi secara eksplisit. Setelah migrasi,
+Super Admin dapat meninjau kembali izin Admin yang sebelumnya hanya ditautkan
+ke website, lalu memilih harga yang boleh tampil di katalog.
 
 Endpoint katalog produk dan artikel menerima `search`, `category`, `status`,
 dan `per_page` (maksimum 100). Upload cover menggunakan field multipart
@@ -151,24 +151,57 @@ Import Markdown menerima satu atau beberapa file `.md`, `.markdown`, atau `.txt`
 pada field `files[]`. Artikel hasil impor selalu berstatus draft dan slug
 duplikat ditolak.
 
-Konfigurasi repository GitHub (owner, repository, branch, folder katalog, dan
-folder artikel serta `field_mapping`) hanya dapat diubah Super Admin.
-`image_directory` juga dikonfigurasi per repository; endpoint unggah memakai
-subfolder `products` atau `articles`, nama file acak, validasi tipe/ukuran, dan
-permission upload terkait. Respons memberikan path dan URL GitHub untuk
-direferensikan oleh konten. Commit gambar tetap berstatus live `unverified`.
-`field_mapping` memakai nama field internal sebagai key dan path bertitik pada
-JSON sumber sebagai value, misalnya `{"name":"display.title","price":"pricing.amount"}`.
-JSON Reader mengembalikan `mapped_products` selain konten asli, sehingga field
-yang tidak dikelola tetap tersedia. Admin tanpa izin harga tidak menerima field
-harga hasil mapping maupun nilai sumbernya. `GITHUB_TOKEN` harus tersedia
-sebagai environment variable di server; token tidak dikirim ke klien. JSON
-Reader hanya menerima file `.json` di dalam folder katalog yang dikonfigurasi.
-JSON publishing memeriksa SHA terbaru sebelum commit dan mengembalikan konflik
-`409` bila file berubah. Respons `202` menandakan commit berhasil, bukan bahwa
-deployment atau website production sudah terverifikasi.
-Artikel dapat dipublikasikan melalui endpoint publish; konten ditulis sebagai
-Markdown ber-frontmatter ke folder artikel yang sudah dikonfigurasi.
+Pengaturan repository menyimpan folder produk, artikel, dan gambar, pola URL
+seperti `/produk/{slug}.html`, adapter, format konten, penyedia deployment, dan
+pemetaan katalog. Pemeriksaan folder menyimpan status koneksi dan waktu cek.
+
+Untuk katalog dengan struktur khusus, setel `catalog_mapping` seperti contoh ini.
+
+```json
+{
+  "collection": "catalog.items",
+  "fields": {
+    "name": "title",
+    "slug": "handle",
+    "description": "details.caption",
+    "public_price": "display_price"
+  }
+}
+```
+
+`GET /repository/json` mengembalikan `mapped_records` dengan indeks dan SHA file.
+Kirim `path`, `sha`, dan objek `fields` ke endpoint PATCH record. Hanya field
+yang dikirim yang diperbarui. SHA lama ditolak dengan HTTP `409`.
+
+Untuk pratinjau publikasi, tambahkan `"preview": true` dan
+`"mode": "pull_request"` pada request publikasi JSON atau artikel. Kirim lagi
+payload yang sama dengan `sha` dan `confirmation` dari pratinjau, lalu hilangkan
+`preview`. Pull request dibuat di branch tersendiri. Mode `commit` tersedia
+untuk publikasi langsung ke branch yang dikonfigurasi. Untuk kedua mode, token
+`GITHUB_TOKEN` harus tersedia di environment server. Batasi token ke repo terkait
+dengan izin Contents, Pull requests, dan Deployments sesuai operasi yang dipakai.
+
+Unggah gambar dengan multipart `image` dan field `type` bernilai `product` atau
+`article`. Ukuran maksimum 1 MB. Respons berisi path file pada folder gambar
+repo. Pembaruan status produksi menggunakan SHA commit atau merge dan domain HTTPS
+yang cocok dengan website. Riwayat menyimpan kegagalan publikasi serta status
+deployment. Provider yang tidak melaporkan deployment produksi melalui GitHub
+akan tetap berstatus `unverified`.
+
+Harga publik per website menerima `site_price_mode` dengan nilai `inherit`,
+`hidden`, atau `override`. Untuk override, isi `site_price` dan, bila perlu,
+`site_price_max`. Harga khusus hanya berlaku pada website di URL. Mengubah
+harga produk yang sudah terbit memerlukan izin edit harga dan publikasi katalog.
+
+Artikel menerima objek `editorial_metadata` untuk metadata editorial dan
+JSON-LD. Katalog publik memuat tag, teks alternatif, tautan internal, FAQ, dan
+JSON-LD. Kata kunci editorial, topik, intent, funnel, dan nama peninjau tersimpan
+di CMS. JSON-LD dengan identitas atau tipe tanpa identitas yang duplikat ditolak.
+
+Riwayat aktivitas dapat difilter dengan `website_id`, `action`, `from`, dan
+`until`. Super Admin dapat mengarsipkan dan memulihkan akun serta website.
+Pengarsipan akun mencabut token API. Website dipulihkan sebagai nonaktif dan
+konten yang terhubung tetap tersimpan.
 
 Logout mencabut token yang sedang digunakan. Respons API menggunakan JSON;
 validasi mengembalikan HTTP `422`, akses tanpa token `401`, dan website yang

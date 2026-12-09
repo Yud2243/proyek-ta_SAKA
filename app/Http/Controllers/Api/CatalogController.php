@@ -20,8 +20,6 @@ class CatalogController extends Controller
                 'slug' => $product->slug,
                 'sku' => $product->sku,
                 'category' => $product->category,
-                'price' => $product->public_price !== null ? (float) $product->public_price : null,
-                'price_max' => $product->public_price_max !== null ? (float) $product->public_price_max : null,
                 'description' => $product->description,
                 'cover_image_url' => $this->imageUrl($product->cover_image),
                 'images' => $product->images->map(fn ($image) => [
@@ -29,7 +27,7 @@ class CatalogController extends Controller
                     'alt_text' => $image->alt_text,
                 ]),
                 'updated_at' => $product->updated_at->toIso8601String(),
-            ]);
+            ] + $product->publicPrices($product->pivot));
 
         return response()->json(['website' => $website->only('name', 'slug', 'domain'), 'data' => $products]);
     }
@@ -50,6 +48,7 @@ class CatalogController extends Controller
                 'cover_image_url' => $this->imageUrl($article->cover_image),
                 'meta_title' => $article->meta_title,
                 'meta_description' => $article->meta_description,
+                'metadata' => $article->publicMetadata(),
                 'published_at' => $article->published_at?->toIso8601String(),
                 'updated_at' => $article->updated_at->toIso8601String(),
             ]);

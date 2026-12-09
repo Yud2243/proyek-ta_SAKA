@@ -1,7 +1,7 @@
 # SAKA Hub System Design
 
-These diagrams describe the current intended flows. Publishing currently writes
-to GitHub but does not independently verify deployment.
+The CMS tracks GitHub commits and pull requests. Production verification also
+requires a deployment for the same commit and the website's HTTPS host.
 
 ## Actors and use cases
 
@@ -220,28 +220,31 @@ stateDiagram-v2
     AwaitingConfirmation --> Processing
     Processing --> Conflict: stale SHA
     Processing --> CommitSucceeded: GitHub accepts commit
+    Processing --> PullRequestOpen: GitHub accepts pull request
     Processing --> Failed: validation or GitHub error
+    PullRequestOpen --> DeploymentPending: pull request merged
     CommitSucceeded --> DeploymentPending: deployment integration available
     CommitSucceeded --> Unverified: no deployment verification
     DeploymentPending --> Live: deployment verified
     DeploymentPending --> DeploymentFailed
 ```
 
-The application currently implements Draft, conflict, commit success, and
-unverified outcomes for the GitHub publishing APIs. Deployment monitoring and
-verification remain outstanding.
+The API records GitHub commit and pull request status. Deployment polling
+compares the commit or merge SHA with the configured website host. The
+operator can refresh deployment status from the publication history.
 
 ## Data model and dictionary
 
 | Entity | Current fields of interest | Notes |
 | --- | --- | --- |
-| User | `name`, `email`, `password`, `role`, account state | Password is stored as a hash; roles are Admin and Super Admin. |
-| Website | `name`, `slug`, `domain`, `api_key`, `is_active` | API key authenticates website content API consumers. |
+| User | `name`, `email`, `password`, `role`, `deleted_at` | Archiving revokes API tokens and preserves activity history. |
+| Website | `name`, `slug`, `domain`, `api_key`, `is_active`, `deleted_at` | The site key authenticates catalogue consumers. Archived sites preserve content associations. |
 | Admin website access | `user_id`, `website_id`, `permissions` | Permission JSON is scoped to one Admin and one website. |
-| Website repository | `owner`, `repository`, `branch`, `product_directory`, `article_directory` | GitHub token is not stored in this row. |
-| Product | `name`, `slug`, `sku`, `category`, internal `price`/`price_max`, public `public_price`/`public_price_max`, `description`, `status` | Public website API and local preview expose only public-price fields. |
-| Article | `title`, `slug`, `category`, `content`, `status`, `published_at`, SEO metadata | Bulk Markdown imports are draft-only. |
-| Activity log | `user_id`, `action`, `subject_type`, `subject_id`, `description`, `ip_address` | Current log does not yet guarantee before/after snapshots or a dedicated deployment error field. |
+| Website repository | `owner`, `repository`, `branch`, directory settings, `catalog_mapping`, `url_pattern`, `adapter`, `content_format`, `deployment_provider`, connection state | The GitHub token is server configuration. |
+| Product | `name`, `slug`, `sku`, `category`, internal `price`/`price_max`, public `public_price`/`public_price_max`, `description`, `status` | The product-website association can inherit, hide, or override the public price. |
+| Article | `title`, `slug`, `category`, `content`, `status`, `published_at`, `editorial_metadata` | Markdown imports create drafts. Public responses expose selected metadata fields. |
+| Activity log | `user_id`, `website_id`, `action`, `subject_type`, `subject_id`, `description`, `before_values`, `after_values` | Snapshots use an allowlist. Publication errors appear in activity and publication history. |
+| Content publication | `website_id`, `user_id`, repo identity, file path, file/commit/merge SHA, pull request number, publication state, live state, last check, error | Reviewed from publication history. Failed requests preserve recovery details when GitHub created a branch. |
 
 ### Permission matrix
 
@@ -259,8 +262,8 @@ verification remain outstanding.
 | Manage accounts and websites | Not allowed | Allowed |
 | View activity | Own permitted activity | All activity |
 
-The API checks permissions server-side. The table describes current role intent;
-additional reporting and UI permission coverage remains to be verified.
+The API checks permissions server-side. Dashboard links reflect the account's
+permissions, and the target routes enforce access independently.
 
 ## Black-box test cases
 
@@ -292,3 +295,21 @@ protection for session-based forms, login throttling, HttpOnly/Secure/SameSite
 cookie settings in deployment, server-only GitHub token use, website and
 permission authorization on every API operation, path allowlists, SHA conflict
 handling, and redaction of sensitive price fields from responses and logs.
+
+## Verification results
+
+Local verification on 9 December 2026 used PHP 8.1 on Laragon, MySQL for HTTP
+requests, SQLite for feature tests, and Chrome for responsive checks.
+
+| Area | Observed result |
+| --- | --- |
+| Login and logout | HTTP login accepted valid credentials, rejected invalid credentials with 422, and returned 401 after token revocation. Login throttling returned 429 on repeated requests. |
+| Website access | HTTP tests confirmed 404 for unassigned sites, 403 for operations lacking permission, and revocation effective on an already-issued token. |
+| Catalogue lifecycle | HTTP requests created and published temporary product and article records, confirmed draft exclusion and public price filtering, and removed the records. Pilot catalogue and bridge returned 29 products and 53 articles through MySQL. |
+| GitHub read | Live folder check returned 28 product files and 53 article files in the configured pilot repo. |
+| Public pilot | The deployed Souvenir domain returned HTTP 404 for both catalogue bridge endpoints. The local bridge returned 200 for both using the active Laravel API. |
+| GitHub write and deployment | Simulated responses covered invalid and stale payloads, preservation of unmapped JSON, protected price fields, image retry, confirmed pull requests, and production status verification for the matching SHA and host. Write credentials and a deployed HTTPS backend remain required for the production check. |
+| Markdown and structured data | Feature tests verified duplicate-slug rejection, duplicate JSON-LD rejection, and omission of private editorial fields from public responses. |
+| Session and CORS | Browser login and logout worked with CSRF. A request without CSRF returned 419. The local session cookie used HttpOnly and SameSite=Lax. The pilot origin received 204 for a CORS preflight. Secure cookie flags remain part of the HTTPS deployment check. |
+| Responsive layout | Dashboard, product list, article editor, repository settings, and activity history fit at 360, 375, 390, 640, 768, 1024, 1280, 1440, and 1920 px. Search, mobile menu, Escape and focus return, and persistent dark mode were exercised in Chrome. |
+| Regression suite | 46 Laravel tests and 1,189 assertions, 4 JavaScript integration tests, and the Vite production build succeeded. |

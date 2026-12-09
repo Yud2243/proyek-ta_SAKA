@@ -18,7 +18,7 @@
     </section>
 
     <div class="mt-5 grid gap-3 md:grid-cols-3" aria-label="Aksi website">
-        @if($site->is_active)
+        @if($site->is_active && $canReadCatalog)
             <a href="{{ route('products.index', ['website' => $site->id]) }}" class="ui-site-action ui-site-action-primary">
                 <span class="ui-monogram" aria-hidden="true">◫</span>
                 <span class="flex-1">
@@ -27,6 +27,8 @@
                 </span>
                 <span class="font-bold text-indigo-700" aria-hidden="true">→</span>
             </a>
+        @endif
+        @if($site->is_active && $canReadArticles)
             <a href="{{ route('articles.index', ['website' => $site->id]) }}" class="ui-site-action ui-site-action-primary">
                 <span class="ui-monogram" aria-hidden="true">▤</span>
                 <span class="flex-1">
@@ -46,6 +48,10 @@
             </a>
         @endif
     </div>
+
+    @if($canViewPublications)
+        <a class="ui-link mt-5" href="{{ route('sites.publications.index', ['website' => $site->slug]) }}">Riwayat publikasi</a>
+    @endif
 
     @if($site->hasLocalPreview())
         <div class="mt-5 flex flex-wrap items-center gap-3">

@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Concerns\RecordsActivity;
 use App\Http\Controllers\Controller;
-use App\Models\ActivityLog;
 use App\Models\Article;
 use App\Models\Website;
 use App\Models\WebsiteRepository;
+use App\Support\ArticleMetadata;
 use App\Support\GitHubContentClient;
+use App\Support\RepositoryPublication;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +19,8 @@ use Illuminate\Validation\Rule;
 
 class ArticleController extends Controller
 {
+    use RecordsActivity;
+
     public function index(Request $request, Website $website)
     {
         $this->authorizePermission($request, $website, 'read_article');
@@ -52,7 +56,7 @@ class ArticleController extends Controller
             $data['cover_image'] = $this->storeCover($request);
             $article = Article::create($data);
             $website->articles()->attach($article);
-            $this->recordActivity('create', $article, "Menambahkan artikel {$article->title} pada {$website->name}.");
+            $this->recordActivity('create', $article, "Menambahkan artikel {$article->title} pada {$website->name}.", website: $website);
         });
 
         return response()->json(['data' => $this->articleData($article)], 201);
@@ -68,12 +72,20 @@ class ArticleController extends Controller
     public function update(Request $request, Website $website, Article $article)
     {
         $this->authorizePermission($request, $website, 'update_article');
-        $this->authorizeImageUpload($request, $website);
         $article = $this->findArticle($website, $article);
+        $user = $request->user();
+        abort_unless($user->hasPermissionForWebsites($article->websites, 'update_article'), 403);
+        if ($request->hasFile('cover_image')) {
+            abort_unless($user->hasPermissionForWebsites($article->websites, 'upload_article_image'), 403);
+        }
+
         $validated = $this->validateArticle($request, $website, $article);
         $data = $this->articleAttributes($validated);
+        if (isset($data['editorial_metadata'])) {
+            $data['editorial_metadata'] = array_replace($article->editorial_metadata ?? [], $data['editorial_metadata']);
+        }
 
-        if (! $request->user()->hasWebsitePermission($website, 'publish_article')) {
+        if (! $user->hasPermissionForWebsites($article->websites, 'publish_article')) {
             $data['status'] = 'draft';
             $data['published_at'] = null;
         }
@@ -89,6 +101,7 @@ class ArticleController extends Controller
         }
 
         DB::transaction(function () use ($request, $website, $article, $data) {
+            $before = $this->activitySnapshot($article);
             if ($request->hasFile('cover_image')) {
                 $oldPath = $article->cover_image;
                 $data['cover_image'] = $this->storeCover($request);
@@ -100,7 +113,7 @@ class ArticleController extends Controller
                 $article->update($data);
             }
 
-            $this->recordActivity('update', $article, "Memperbarui artikel {$article->title} pada {$website->name}.");
+            $this->recordActivity('update', $article, "Memperbarui artikel {$article->title} pada {$website->name}.", $before, $website);
         });
 
         return response()->json(['data' => $this->articleData($article->fresh())]);
@@ -112,9 +125,9 @@ class ArticleController extends Controller
         $article = $this->findArticle($website, $article);
 
         DB::transaction(function () use ($article, $website) {
-            $this->recordActivity('delete', $article, "Menghapus artikel {$article->title} dari {$website->name}.");
+            $this->recordActivity('delete', $article, "Menghapus artikel {$article->title} dari {$website->name}.", $this->activitySnapshot($article), $website);
             $article->websites()->detach($website);
-            if ($article->websites()->exists()) {
+            if ($article->websites()->newPivotQuery()->exists()) {
                 return;
             }
 
@@ -156,7 +169,7 @@ class ArticleController extends Controller
                     'status' => 'draft',
                 ]);
                 $website->articles()->attach($article);
-                $this->recordActivity('import', $article, "Mengimpor artikel Markdown {$article->title} pada {$website->name}.");
+                $this->recordActivity('import', $article, "Mengimpor artikel Markdown {$article->title} pada {$website->name}.", website: $website);
                 $created[] = $article;
             }
 
@@ -168,11 +181,12 @@ class ArticleController extends Controller
         ], 201);
     }
 
-    public function publish(Request $request, Website $website, Article $article, GitHubContentClient $github)
+    public function publish(Request $request, Website $website, Article $article, GitHubContentClient $github, RepositoryPublication $publication)
     {
         $this->authorizePermission($request, $website, 'publish_article');
-        $validated = $request->validate(['sha' => ['nullable', 'string', 'max:64']]);
+        $validated = $request->validate(['sha' => ['nullable', 'string', 'max:64']] + RepositoryPublication::rules());
         $article = $this->findArticle($website, $article);
+        abort_unless($request->user()->hasPermissionForWebsites($article->websites, 'publish_article'), 403);
         $repository = $website->repository;
         abort_unless($repository, 422, 'Repository GitHub belum dikonfigurasi.');
 
@@ -180,23 +194,26 @@ class ArticleController extends Controller
         $content = $this->toMarkdown($article);
         try {
             $current = $github->readFile($repository, $path);
-            if (($current && (! isset($validated['sha']) || ! hash_equals($current['sha'], $validated['sha'])))
-                || (! $current && ! empty($validated['sha']))) {
-                abort(409, 'Konflik SHA: muat ulang artikel sebelum memublikasikan.');
-            }
-
-            $result = $github->writeFile(
-                $repository,
-                $path,
-                $content,
-                $current['sha'] ?? null,
-                "Publish article {$article->slug} from SAKA Hub"
-            );
         } catch (DomainException $error) {
-            $status = str_starts_with($error->getMessage(), 'Konflik SHA') ? 409 : 502;
-            abort($status, $error->getMessage());
+            abort(502, $error->getMessage());
+        }
+        if (! ($validated['preview'] ?? false) && ($current['sha'] ?? null) !== ($validated['sha'] ?? null)) {
+            abort(409, 'Konflik SHA: muat ulang artikel sebelum memublikasikan.');
         }
 
+        $result = $publication->run($request, $website, $repository, [
+            'path' => $path, 'content' => $content, 'sha' => $current['sha'] ?? null,
+            'message' => "Publish article {$article->slug} from SAKA Hub", 'kind' => 'article',
+        ], $validated);
+        if ($result['publication_status'] === 'preview') {
+            return response()->json(['data' => $result + ['content' => $content]]);
+        }
+        if ($result['publication_status'] !== 'commit_succeeded') {
+            $status = $result['publication_status'] === 'pull_request_failed' ? 502 : 202;
+            return response()->json(['data' => $result], $status);
+        }
+
+        $before = $this->activitySnapshot($article);
         $article->update([
             'status' => 'published',
             'published_at' => $article->published_at ?? now(),
@@ -204,24 +221,19 @@ class ArticleController extends Controller
         $this->recordActivity(
             'publish',
             $article,
-            "Commit artikel {$article->slug}: {$result['commit_sha']}; deployment belum diverifikasi."
+            "Commit artikel {$article->slug}: {$result['commit_sha']}; deployment belum diverifikasi.",
+            $before,
+            $website
         );
 
         return response()->json([
-            'data' => [
-                'article' => $this->articleData($article->fresh()),
-                'path' => $path,
-                'sha' => $result['file_sha'],
-                'commit_sha' => $result['commit_sha'],
-                'publication_status' => 'commit_succeeded',
-                'live_status' => 'unverified',
-            ],
+            'data' => $result + ['article' => $this->articleData($article->fresh())],
         ], 202);
     }
 
     private function validateArticle(Request $request, Website $website, ?Article $article = null): array
     {
-        $canPublish = $request->user()->hasWebsitePermission($website, 'publish_article');
+        $canPublish = $request->user()->hasPermissionForWebsites($article?->websites ?? [$website], 'publish_article');
 
         return $request->validate([
             'title' => [$article ? 'sometimes' : 'required', 'string', 'max:180'],
@@ -234,7 +246,7 @@ class ArticleController extends Controller
             'meta_description' => ['sometimes', 'nullable', 'string', 'max:300'],
             'status' => [$article ? 'sometimes' : 'required', Rule::in($canPublish ? ['draft', 'published'] : ['draft'])],
             'published_at' => ['sometimes', 'nullable', 'date'],
-        ]);
+        ] + ArticleMetadata::rules());
     }
 
     private function articleAttributes(array $validated): array
@@ -255,7 +267,13 @@ class ArticleController extends Controller
         if (preg_match('/\A---\s*\R(.*?)\R---\s*\R(.*)\z/s', $markdown, $matches)) {
             foreach (preg_split('/\R/', $matches[1]) as $line) {
                 if (preg_match('/^([a-z_]+):\s*(.*?)\s*$/i', $line, $field)) {
-                    $metadata[strtolower($field[1])] = trim($field[2], " \t\n\r\0\x0B\"'");
+                    $key = strtolower($field[1]);
+                    $value = json_decode($field[2], true);
+                    if (in_array($key, ArticleMetadata::PUBLIC_FIELDS, true)) {
+                        $metadata[$key] = json_last_error() === JSON_ERROR_NONE ? $value : $field[2];
+                    } else {
+                        $metadata[$key] = is_string($value) ? $value : trim($field[2], " \t\n\r\0\x0B\"'");
+                    }
                 }
             }
             $content = $matches[2];
@@ -269,6 +287,11 @@ class ArticleController extends Controller
 
         $slug = Str::slug($metadata['slug'] ?? $title) ?: 'artikel';
 
+        $editorial = array_intersect_key($metadata, array_flip(ArticleMetadata::PUBLIC_FIELDS));
+        if ($editorial !== []) {
+            validator(['editorial_metadata' => $editorial], ArticleMetadata::rules())->validate();
+        }
+
         return [[
             'title' => $title,
             'category' => $metadata['category'] ?? null,
@@ -276,6 +299,7 @@ class ArticleController extends Controller
             'content' => trim($content),
             'meta_title' => $metadata['meta_title'] ?? null,
             'meta_description' => $metadata['meta_description'] ?? null,
+            'editorial_metadata' => $editorial !== [] ? $editorial : null,
         ], $slug];
     }
 
@@ -312,23 +336,12 @@ class ArticleController extends Controller
             'cover_image_url' => $article->cover_image ? Storage::disk('public')->url($article->cover_image) : null,
             'meta_title' => $article->meta_title,
             'meta_description' => $article->meta_description,
+            'editorial_metadata' => $article->editorial_metadata,
             'status' => $article->status,
             'published_at' => $article->published_at?->toIso8601String(),
             'created_at' => $article->created_at?->toIso8601String(),
             'updated_at' => $article->updated_at?->toIso8601String(),
         ];
-    }
-
-    private function recordActivity(string $action, Article $article, string $description): void
-    {
-        ActivityLog::create([
-            'user_id' => auth()->id(),
-            'action' => $action,
-            'subject_type' => $article::class,
-            'subject_id' => $article->getKey(),
-            'description' => $description,
-            'ip_address' => request()->ip(),
-        ]);
     }
 
     private function authorizePermission(Request $request, Website $website, string $permission): void
@@ -345,8 +358,9 @@ class ArticleController extends Controller
 
     private function articlePath(WebsiteRepository $repository, Article $article): string
     {
-        $directory = trim($repository->article_directory, './');
-        $path = ($directory === '' ? '' : $directory.'/').$article->slug.'.md';
+        $directory = $repository->article_directory;
+        abort_unless(preg_match('/^[a-z0-9_-]+$/iD', $article->slug), 422, 'Slug artikel tidak valid.');
+        $path = ($directory === '.' ? '' : $directory.'/').$article->slug.'.md';
         abort_if(str_contains($path, '..') || str_contains($path, '\\'), 422, 'Path artikel tidak valid.');
 
         return $path;
@@ -362,9 +376,9 @@ class ArticleController extends Controller
             'meta_title' => $article->meta_title,
             'meta_description' => $article->meta_description,
         ];
-        $yaml = collect($frontmatter)
+        $yaml = collect($frontmatter + $article->publicMetadata())
             ->filter(fn ($value) => $value !== null && $value !== '')
-            ->map(fn ($value, $key) => $key.": '".str_replace("'", "''", (string) $value)."'")
+            ->map(fn ($value, $key) => $key.': '.json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR))
             ->implode("\n");
 
         return "---\n".$yaml."\n---\n\n".$article->content."\n";

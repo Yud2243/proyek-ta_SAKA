@@ -4,6 +4,45 @@
 @tailwind components;
 @tailwind utilities;
 
+html[data-theme="dark"] {
+    color-scheme: dark;
+}
+
+html[data-theme="dark"] .app-surface {
+    background-color: #111327;
+    color: #e7e9f6;
+}
+
+html[data-theme="dark"] .app-surface :is(.ui-panel, .ui-site-row, .ui-site-action, .btn-secondary, .form-input, .ui-topbar, .bg-white, .bg-slate-50) {
+    background-color: #1b1e36;
+    border-color: #454b67;
+    color: #e7e9f6;
+}
+
+html[data-theme="dark"] .app-surface :is(.ui-panel-header, .ui-table td, .border-slate-100, .border-slate-200) {
+    border-color: #454b67;
+}
+
+html[data-theme="dark"] .app-surface :is(.ui-panel-title, .text-slate-950, .text-slate-900, .text-slate-800, .text-slate-700, .text-slate-600, .text-slate-500) {
+    color: #e0e4f4;
+}
+
+html[data-theme="dark"] .app-surface :is(.ui-link, .text-indigo-700, .text-indigo-800) {
+    color: #c4bdff;
+}
+
+html[data-theme="dark"] .app-surface :is(.ui-table thead, .bg-indigo-50) {
+    background-color: #272b48;
+}
+
+html[data-theme="dark"] .app-surface :is(.ui-table th, .form-label, .form-input::placeholder) {
+    color: #c3c8df;
+}
+
+html[data-theme="dark"] .app-surface :is(.btn-secondary:hover, .ui-site-row:hover, .ui-site-action:hover) {
+    background-color: #2c3151;
+}
+
 @layer base {
     body {
         @apply font-sans antialiased;

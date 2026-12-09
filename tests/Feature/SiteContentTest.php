@@ -32,7 +32,7 @@ class SiteContentTest extends TestCase
 
         $this->actingAs($admin)->get(route('dashboard'))->assertOk()->assertSee($site->domain)->assertDontSee($other->domain);
         $this->get(route('sites.show', ['site' => $site->slug]))->assertOk()
-            ->assertSee('Lihat Website')->assertSee('Kelola Katalog Produk')->assertSee('Kelola Artikel')
+            ->assertSee('Lihat Website')->assertDontSee('Kelola Katalog Produk')->assertSee('Kelola Artikel')
             ->assertSee(route('articles.index', ['website' => $site->id]));
         $this->get(route('sites.show', ['site' => $other->slug]))->assertForbidden();
         $this->get(route('articles.create', ['website' => $other->id]))->assertForbidden();

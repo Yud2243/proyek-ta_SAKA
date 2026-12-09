@@ -25,20 +25,17 @@ architecture; do not introduce Astro or replace the current application stack.
 
 - Session login/logout and role-aware dashboard.
 - Website, user, product, and article management in the Laravel dashboard.
-- Super Admin website form for GitHub owner/repository, branch, catalog/article/
-  image directories, and per-repository JSON field mapping; GitHub credentials
-  remain server-side.
 - Website-scoped product and article API with Sanctum authentication.
 - Markdown bulk import as drafts.
 - Per-website Admin permissions.
 - GitHub repository configuration, JSON reading, SHA-checked JSON publication,
-  per-repository JSON field mapping with normalized read previews, permission-
-  gated GitHub image uploads, and Markdown article publication.
+  and Markdown article publication.
 - Activity logging for CMS actions.
 - Product and article API key endpoints used by integrated websites.
 
-GitHub commit success is not proof of a successful deployment. Publishing
-responses intentionally report the live state as `unverified`.
+Publication stores its GitHub commit or pull request separately from deployment
+status. A production status check uses the commit or merge SHA and requires a
+successful GitHub deployment for the site's HTTPS host.
 
 ## Security notes
 
@@ -56,16 +53,14 @@ responses intentionally report the live state as `unverified`.
   previews use separate `public_price`/`public_price_max` fields only; the new
   migration deliberately does not copy existing prices.
 
-## Current gaps
+## Deployment handoff
 
-This repository is not yet a complete implementation of every item in the
-final CMS requirements. In particular, deployment verification/monitoring,
-GitHub pull requests and history UI, mapped catalog CRUD round-trips/adapters,
-JSON-LD tooling, full activity reporting/export, and
-formal responsive/security test evidence still need work. Mermaid system
-diagrams and the initial model/permission/test documentation are in
-[docs/system-design.md](./docs/system-design.md). See [TASKS.md](./TASKS.md)
-for the tracked scope.
+Local Laravel and the pilot bridge pass end-to-end checks. GitHub reads for the
+pilot were verified against the repository. GitHub writes and production status
+were validated with simulated API responses. The active local environment has no
+`GITHUB_TOKEN`, and the public pilot still requires a deployed HTTPS Laravel
+origin. See [TASKS.md](./TASKS.md) and the verification results in
+[docs/system-design.md](./docs/system-design.md).
 
 ## Validation
 
@@ -75,7 +70,7 @@ Run feature tests with the configured in-memory SQLite test database:
 php artisan test
 ```
 
-The latest recorded full-suite run passed 36 tests and 1,089 assertions. PHP
-emitted environment warnings about extensions being loaded more than once; two
-authentication tests emitted PHPUnit warnings because the workspace has no
-`.env` file. These did not fail the suite.
+The latest recorded run passed 46 tests and 1,189 assertions. With Laragon PHP
+on Windows, run PHPUnit directly with `-d extension=pdo_sqlite` when SQLite is
+disabled in the local PHP configuration. The CLI reports a warning about the
+unavailable Firebird extension while running the suite.

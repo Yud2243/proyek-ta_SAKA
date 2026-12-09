@@ -47,6 +47,7 @@ class AdminAccessController extends Controller
     {
         ActivityLog::create([
             'user_id' => $request->user()->id,
+            'website_id' => $website->id,
             'action' => $action,
             'subject_type' => User::class,
             'subject_id' => $user->id,

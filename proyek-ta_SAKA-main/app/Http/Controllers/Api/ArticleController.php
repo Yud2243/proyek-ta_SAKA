@@ -125,7 +125,7 @@ class ArticleController extends Controller
             }
         });
 
-        return response()->json(['message' => 'Artikel berhasil dihapus dari website.']);
+        return response()->json(['message' => 'Artikel berhasil dihapus dari SAKA. Website online tidak berubah.']);
     }
 
     public function importMarkdown(Request $request, Website $website)

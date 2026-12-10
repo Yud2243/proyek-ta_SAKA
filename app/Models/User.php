@@ -6,7 +6,6 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
@@ -47,9 +46,7 @@ class User extends Authenticatable
 
     public function websites()
     {
-        return $this->belongsToMany(Website::class, 'admin_website_access')
-            ->withPivot('permissions')
-            ->withTimestamps();
+        return $this->belongsToMany(Website::class, 'admin_website_access')->withTimestamps();
     }
 
     public function activityLogs()
@@ -60,20 +57,5 @@ class User extends Authenticatable
     public function isSuperAdmin(): bool
     {
         return $this->role === 'super_admin';
-    }
-
-    public function hasWebsitePermission(Website $website, string $permission): bool
-    {
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
-        $permissions = DB::table('admin_website_access')
-            ->where('user_id', $this->getKey())
-            ->where('website_id', $website->getKey())
-            ->value('permissions');
-
-        return is_string($permissions)
-            && in_array($permission, json_decode($permissions, true) ?: [], true);
     }
 }

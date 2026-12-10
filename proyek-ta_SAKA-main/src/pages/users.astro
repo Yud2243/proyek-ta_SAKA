@@ -1,0 +1,227 @@
+---
+import DashboardLayout from '@/layouts/DashboardLayout.astro';
+import { getSessionFromCookies } from '@/lib/auth/crypto';
+import { hasPermission, ROLE_LABELS } from '@/lib/auth/rbac';
+import { PublicUserSchema } from '@/lib/schemas';
+import { readStore } from '@/lib/storage';
+
+const session = getSessionFromCookies(Astro.cookies);
+if (!session) return Astro.redirect('/login');
+
+const canManage = hasPermission(session.role, 'users:manage');
+const store = await readStore();
+const users = canManage ? store.users.map((u) => PublicUserSchema.parse(u)) : [];
+const websites = store.websites;
+---
+
+<DashboardLayout title="Manajemen Pengguna & Hak Akses" activeMenu="users" session={session}>
+  {!canManage ? (
+    <div class="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+      Halaman ini hanya dapat diakses oleh <strong>Super Admin</strong>. Role Anda saat ini: <strong>{ROLE_LABELS[session.role]}</strong>.
+    </div>
+  ) : (
+    <div>
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <p class="text-xs text-slate-500 dark:text-slate-400">
+          Kelola akun admin, pembagian role RBAC, dan izin akses website per pengguna.
+        </p>
+        <button id="add-user-btn" type="button" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">
+          + Tambah Pengguna
+        </button>
+      </div>
+
+      <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <table class="w-full text-left text-xs">
+          <thead class="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+            <tr>
+              <th class="p-3">Nama & Username</th>
+              <th class="p-3">Email</th>
+              <th class="p-3">Role</th>
+              <th class="p-3">Website Diizinkan</th>
+              <th class="p-3">Status</th>
+              <th class="p-3 text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+            {users.map((u) => (
+              <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <td class="p-3">
+                  <div class="font-semibold">{u.nama}</div>
+                  <div class="font-mono text-[11px] text-slate-500">@{u.username}</div>
+                </td>
+                <td class="p-3">{u.email}</td>
+                <td class="p-3">
+                  <span class="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-medium text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
+                    {ROLE_LABELS[u.role]}
+                  </span>
+                </td>
+                <td class="p-3 text-[11px] text-slate-500">
+                  {u.allowedWebsiteIds.includes('*') ? 'Semua Website' : `${u.allowedWebsiteIds.length} website`}
+                </td>
+                <td class="p-3">
+                  <span class={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${u.aktif ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+                    {u.aktif ? 'Aktif' : 'Nonaktif'}
+                  </span>
+                </td>
+                <td class="p-3 text-right space-x-1">
+                  <button type="button" class="edit-user-btn rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700" data-user={JSON.stringify(u)}>Edit</button>
+                  {u.id !== session.userId && (
+                    <button type="button" class="del-user-btn rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700" data-id={u.id} data-name={u.nama}>Hapus</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Modal Tambah/Edit Pengguna -->
+      <div id="user-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+        <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+          <h3 id="user-modal-title" class="text-base font-semibold">Tambah Pengguna</h3>
+          <form id="user-form" class="mt-4 space-y-3">
+            <input type="hidden" id="u-id" />
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="mb-1 block text-xs font-medium">Username *</label>
+                <input id="u-username" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-medium">Role *</label>
+                <select id="u-role" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+                  <option value="super_admin">Super Admin</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="mb-1 block text-xs font-medium">Nama Lengkap *</label>
+              <input id="u-nama" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+            </div>
+            <fieldset class="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <legend class="px-1 text-xs font-medium">Hak akses Admin (berlaku pada website yang dipilih)</legend>
+              <div class="mt-2 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-3">
+                {['website:view','catalog:read','product:create','product:update','product:delete','price:internal:view','price:update','media:product:upload','json:read','article:read','article:create','article:update','article:delete','article:import','media:article:upload','catalog:publish','article:publish','activity:own:read'].map((permission) => <label class="flex items-center gap-1.5"><input class="u-perm-cb" type="checkbox" value={permission} />{permission}</label>)}
+              </div>
+            </fieldset>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="mb-1 block text-xs font-medium">Email *</label>
+                <input id="u-email" type="email" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs font-medium">Password <span id="u-pw-hint" class="text-slate-400">(min 8 char)</span></label>
+                <input id="u-password" type="password" minlength="8" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+              </div>
+            </div>
+            <div>
+              <label class="mb-1 block text-xs font-medium">Website Diizinkan</label>
+              <div class="max-h-32 overflow-y-auto rounded-xl border border-slate-200 p-2.5 text-xs space-y-1 dark:border-slate-700">
+                <label class="flex items-center gap-2 font-semibold">
+                  <input type="checkbox" class="u-web-cb" value="*" /> <span>Semua Website (*)</span>
+                </label>
+                {websites.map((w) => (
+                  <label class="flex items-center gap-2">
+                    <input type="checkbox" class="u-web-cb" value={w.id} /> <span>{w.nama} ({w.domain})</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <label class="flex items-center gap-2 text-xs">
+              <input type="checkbox" id="u-aktif" checked class="rounded" />
+              <span>Akun Aktif</span>
+            </label>
+            <div class="mt-4 flex justify-end gap-2">
+              <button type="button" id="close-user-modal" class="rounded-xl border border-slate-200 px-4 py-2 text-xs dark:border-slate-700">Batal</button>
+              <button type="submit" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">Simpan</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <script is:inline>
+        const modal = document.getElementById('user-modal');
+        function openUserModal(u = null) {
+          document.getElementById('user-modal-title').textContent = u ? `Edit Pengguna: ${u.nama}` : 'Tambah Pengguna';
+          document.getElementById('u-id').value = u ? u.id : '';
+          document.getElementById('u-username').value = u ? u.username : '';
+          document.getElementById('u-username').disabled = Boolean(u);
+          document.getElementById('u-role').value = u ? u.role : 'admin';
+          document.getElementById('u-nama').value = u ? u.nama : '';
+          document.getElementById('u-email').value = u ? u.email : '';
+          document.getElementById('u-password').value = '';
+          document.getElementById('u-password').required = !u;
+          document.getElementById('u-pw-hint').textContent = u ? '(kosongkan jika tetap)' : '(wajib min 8 char)';
+          document.getElementById('u-aktif').checked = u ? u.aktif : true;
+
+          const allowed = new Set(u ? u.allowedWebsiteIds : ['*']);
+          document.querySelectorAll('.u-web-cb').forEach((cb) => {
+            cb.checked = allowed.has(cb.value);
+          });
+          const permissions = u?.websitePermissions || {};
+          const grants = new Set(Object.values(permissions).flat());
+          document.querySelectorAll('.u-perm-cb').forEach((cb) => cb.checked = u ? grants.has(cb.value) : true);
+          modal.classList.remove('hidden');
+          modal.classList.add('flex');
+        }
+        document.getElementById('add-user-btn')?.addEventListener('click', () => openUserModal());
+        document.getElementById('close-user-modal')?.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+        });
+        document.querySelectorAll('.edit-user-btn').forEach((btn) => {
+          btn.addEventListener('click', () => openUserModal(JSON.parse(btn.dataset.user)));
+        });
+        document.getElementById('user-form')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const id = document.getElementById('u-id').value;
+          const allowedWebsiteIds = Array.from(document.querySelectorAll('.u-web-cb:checked')).map((c) => c.value);
+          const permissions = Array.from(document.querySelectorAll('.u-perm-cb:checked')).map((c) => c.value);
+          const scopedWebsiteIds = allowedWebsiteIds.includes('*') ? ['*'] : allowedWebsiteIds;
+          const websitePermissions = Object.fromEntries(scopedWebsiteIds.map((websiteId) => [websiteId, permissions]));
+          const payload = {
+            username: document.getElementById('u-username').value,
+            nama: document.getElementById('u-nama').value,
+            email: document.getElementById('u-email').value,
+            role: document.getElementById('u-role').value,
+            allowedWebsiteIds: allowedWebsiteIds.length ? allowedWebsiteIds : ['*'],
+            websitePermissions,
+            aktif: document.getElementById('u-aktif').checked,
+          };
+          const pw = document.getElementById('u-password').value;
+          if (pw) payload.password = pw;
+
+          try {
+            if (id) {
+              await window.sakaApi(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+              window.showToast('Pengguna diperbarui.', 'success');
+            } else {
+              await window.sakaApi('/api/users', { method: 'POST', body: JSON.stringify(payload) });
+              window.showToast('Pengguna ditambahkan.', 'success');
+            }
+            setTimeout(() => window.location.reload(), 500);
+          } catch (err) {
+            window.showToast(err.message, 'error');
+          }
+        });
+        document.querySelectorAll('.del-user-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const ok = await window.confirmAction({
+              title: 'Hapus Pengguna',
+              message: `Hapus akun "${btn.dataset.name}"?`,
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              await window.sakaApi(`/api/users/${btn.dataset.id}`, { method: 'DELETE' });
+              window.showToast('Pengguna dihapus.', 'success');
+              setTimeout(() => window.location.reload(), 400);
+            } catch (err) {
+              window.showToast(err.message, 'error');
+            }
+          });
+        });
+      </script>
+    </div>
+  )}
+</DashboardLayout>

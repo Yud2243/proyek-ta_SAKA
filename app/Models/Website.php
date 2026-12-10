@@ -24,9 +24,12 @@ class Website extends Model
 
     public function admins()
     {
-        return $this->belongsToMany(User::class, 'admin_website_access')
-            ->withPivot('permissions')
-            ->withTimestamps();
+        return $this->belongsToMany(User::class, 'admin_website_access')->withTimestamps();
+    }
+
+    public function repository(): HasOne
+    {
+        return $this->hasOne(WebsiteRepository::class);
     }
 
     public function products()
@@ -37,10 +40,5 @@ class Website extends Model
     public function articles()
     {
         return $this->belongsToMany(Article::class)->withTimestamps();
-    }
-
-    public function repository(): HasOne
-    {
-        return $this->hasOne(WebsiteRepository::class);
     }
 }

@@ -20,33 +20,14 @@
                 <x-content-field name="name" label="Nama produk" required>
                     <input class="form-input" id="name" name="name" value="{{ old('name', $product->name) }}" maxlength="180" required @error('name') aria-invalid="true" aria-describedby="name-error" @enderror>
                 </x-content-field>
-                @if($canUpdatePrice)
-                    <fieldset class="space-y-4 rounded-xl border border-slate-200 p-4">
-                        <legend class="px-1 text-sm font-bold text-slate-900">Harga internal</legend>
-                        <div class="grid gap-4 sm:grid-cols-2">
-                            <x-content-field name="price" label="Harga pokok / internal (Rp)" :required="!$product->exists">
-                                <input class="form-input" type="number" min="0" step="0.01" id="price" name="price" value="{{ old('price', $canViewInternalPrice ? $product->price : '') }}" @required(!$product->exists) @error('price') aria-invalid="true" aria-describedby="price-error" @enderror>
-                            </x-content-field>
-                            <x-content-field name="price_max" label="Batas internal tertinggi (opsional)">
-                                <input class="form-input" type="number" min="0" step="0.01" id="price_max" name="price_max" value="{{ old('price_max', $canViewInternalPrice ? $product->price_max : '') }}" @error('price_max') aria-invalid="true" aria-describedby="price_max-error" @enderror>
-                            </x-content-field>
-                        </div>
-                    </fieldset>
-                    <fieldset class="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
-                        <legend class="px-1 text-sm font-bold text-slate-900">Harga publik website</legend>
-                        <div class="grid gap-4 sm:grid-cols-2">
-                            <x-content-field name="public_price" label="Harga publik (Rp)">
-                                <input class="form-input" type="number" min="0" step="0.01" id="public_price" name="public_price" value="{{ old('public_price', $product->public_price) }}" @error('public_price') aria-invalid="true" aria-describedby="public_price-error" @enderror>
-                            </x-content-field>
-                            <x-content-field name="public_price_max" label="Harga publik tertinggi (opsional)">
-                                <input class="form-input" type="number" min="0" step="0.01" id="public_price_max" name="public_price_max" value="{{ old('public_price_max', $product->public_price_max) }}" @error('public_price_max') aria-invalid="true" aria-describedby="public_price_max-error" @enderror>
-                            </x-content-field>
-                        </div>
-                        <p class="text-xs text-slate-600">Hanya harga publik yang dapat dikirim ke website; harga internal tidak ikut dipublikasikan.</p>
-                    </fieldset>
-                @else
-                    <p class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">Akses untuk melihat atau mengubah harga belum diberikan.</p>
-                @endif
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <x-content-field name="price" label="Harga (Rp)" required>
+                        <input class="form-input" type="number" min="0" step="0.01" id="price" name="price" value="{{ old('price', $product->price) }}" required @error('price') aria-invalid="true" aria-describedby="price-error" @enderror>
+                    </x-content-field>
+                    <x-content-field name="price_max" label="Harga tertinggi (opsional)" hint="Isi jika produk punya rentang harga.">
+                        <input class="form-input" type="number" min="0" step="0.01" id="price_max" name="price_max" value="{{ old('price_max', $product->price_max) }}" aria-describedby="price_max-hint @error('price_max') price_max-error @enderror" @error('price_max') aria-invalid="true" @enderror>
+                    </x-content-field>
+                </div>
                 <x-content-field name="category" label="Kategori">
                     <input class="form-input" id="category" name="category" value="{{ old('category', $product->category) }}" maxlength="100">
                 </x-content-field>

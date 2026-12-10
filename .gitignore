@@ -9,6 +9,14 @@
 /.env.*
 !/.env.example
 /integrations/souvenir-pernikahan/
+/integrations/souvenir-pernikahan-verification/
+/integrations/souvenir-pernikahan-edit-verification/
+/integrations/souvenir-pernikahan-create-verification/
+/integrations/hampers-lebaran/
+/integrations/parcel-lebaran/
+/integrations/goodebag-custom/
+/integrations/souvenir-wisudaa/
+/integrations/parcel-lebaran/
 /backups/
 /database/*.sql
 .phpunit.result.cache

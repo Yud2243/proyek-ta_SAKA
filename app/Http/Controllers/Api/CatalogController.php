@@ -20,8 +20,8 @@ class CatalogController extends Controller
                 'slug' => $product->slug,
                 'sku' => $product->sku,
                 'category' => $product->category,
-                'price' => $product->public_price !== null ? (float) $product->public_price : null,
-                'price_max' => $product->public_price_max !== null ? (float) $product->public_price_max : null,
+                'price' => (float) $product->price,
+                'price_max' => $product->price_max !== null ? (float) $product->price_max : null,
                 'description' => $product->description,
                 'cover_image_url' => $this->imageUrl($product->cover_image),
                 'images' => $product->images->map(fn ($image) => [

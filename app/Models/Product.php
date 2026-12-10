@@ -2,35 +2,17 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Product extends Model
 {
     use HasFactory;
 
-    protected $fillable = [
-        'name',
-        'slug',
-        'sku',
-        'category',
-        'price',
-        'price_max',
-        'public_price',
-        'public_price_max',
-        'description',
-        'cover_image',
-        'status',
-        'source_url',
-    ];
+    protected $fillable = ['name', 'slug', 'sku', 'category', 'price', 'price_max', 'description', 'cover_image', 'status', 'source_url'];
 
-    protected $casts = [
-        'price' => 'decimal:2',
-        'price_max' => 'decimal:2',
-        'public_price' => 'decimal:2',
-        'public_price_max' => 'decimal:2',
-    ];
+    protected $casts = ['price' => 'decimal:2', 'price_max' => 'decimal:2'];
 
     public function scopePublished(Builder $query): Builder
     {

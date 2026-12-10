@@ -144,7 +144,7 @@ class ProductController extends Controller
             Storage::disk('public')->delete($paths);
         });
 
-        return response()->json(['message' => 'Produk berhasil dihapus dari website.']);
+        return response()->json(['message' => 'Produk berhasil dihapus dari SAKA. Website online tidak berubah.']);
     }
 
     private function validateProduct(Request $request, Website $website, ?Product $product = null): array

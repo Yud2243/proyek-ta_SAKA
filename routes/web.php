@@ -8,6 +8,7 @@ use App\Http\Controllers\SiteController;
 use App\Http\Controllers\SitePreviewController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WebsiteController;
+use App\Http\Controllers\WebsiteRepositoryController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -39,6 +40,9 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('role:super_admin')->group(function () {
         Route::resource('websites', WebsiteController::class)->except('show');
+        Route::put('/websites/{website}/repository', [WebsiteRepositoryController::class, 'update'])->name('websites.repository.update');
+        Route::post('/websites/{website}/repository/check', [WebsiteRepositoryController::class, 'check'])
+            ->middleware('throttle:6,1,github-repository-check')->name('websites.repository.check');
         Route::resource('users', UserController::class)->except('show');
     });
 });

@@ -12,7 +12,7 @@ class GitHubContentClient
     public function readFile(WebsiteRepository $repository, string $path): ?array
     {
         try {
-            $response = $this->request()->get($this->endpoint($repository, $path), ['ref' => $repository->branch]);
+            $response = $this->request($repository)->get($this->endpoint($repository, $path), ['ref' => $repository->branch]);
         } catch (ConnectionException) {
             throw new DomainException('Tidak dapat terhubung ke GitHub.');
         }
@@ -44,13 +44,13 @@ class GitHubContentClient
 
     public function writeFile(WebsiteRepository $repository, string $path, string $content, ?string $sha, string $message): array
     {
-        $token = config('services.github.token');
+        $token = $this->tokenFor($repository);
         if (! is_string($token) || $token === '') {
             throw new DomainException('Token GitHub belum dikonfigurasi pada server.');
         }
 
         try {
-            $response = $this->request()->put($this->endpoint($repository, $path), array_filter([
+            $response = $this->request($repository)->put($this->endpoint($repository, $path), array_filter([
                 'message' => $message,
                 'content' => base64_encode($content),
                 'branch' => $repository->branch,
@@ -80,7 +80,21 @@ class GitHubContentClient
         ];
     }
 
-    private function request()
+    public function tokenFor(WebsiteRepository $repository): ?string
+    {
+        $domain = strtolower((string) $repository->website?->domain);
+        $tokens = config('services.github.site_tokens', []);
+        $siteToken = is_array($tokens) ? ($tokens[$domain] ?? null) : null;
+        if (is_string($siteToken) && $siteToken !== '') {
+            return $siteToken;
+        }
+
+        $fallback = config('services.github.token');
+
+        return is_string($fallback) && $fallback !== '' ? $fallback : null;
+    }
+
+    private function request(WebsiteRepository $repository)
     {
         $request = Http::accept('application/vnd.github+json')
             ->withHeaders([
@@ -91,7 +105,7 @@ class GitHubContentClient
             ->timeout(10)
             ->withOptions(['allow_redirects' => false]);
 
-        $token = config('services.github.token');
+        $token = $this->tokenFor($repository);
         if (is_string($token) && $token !== '') {
             $request->withToken($token);
         }

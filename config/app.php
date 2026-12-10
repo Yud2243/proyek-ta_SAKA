@@ -59,6 +59,8 @@ return [
 
     'asset_url' => env('ASSET_URL'),
 
+    'vite_hot_reload' => env('SAKA_VITE_HMR', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

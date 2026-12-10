@@ -16,6 +16,8 @@ class SiteContentTest extends TestCase
     public function test_admin_can_select_an_assigned_site_and_manage_its_articles(): void
     {
         $this->mock(\App\Support\SouvenirContentCreate::class, fn ($mock) => $mock->shouldReceive('publish')->once()->andReturn('mock-commit'));
+        $this->mock(\App\Support\SouvenirArticleEdit::class, fn ($mock) => $mock->shouldReceive('publish')->once()->andReturn('mock-commit'));
+        $this->mock(\App\Support\SouvenirProductDeletion::class, fn ($mock) => $mock->shouldReceive('publish')->once()->andReturn('mock-commit'));
         $site = $this->website('souvenir-pernikahan', 'souvenirpernikahan.web.id');
         $other = $this->website('website-lain', 'lain.test');
         $admin = User::factory()->create(['role' => 'admin']);

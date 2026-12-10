@@ -80,12 +80,12 @@ class ProductController extends Controller
             $this->authorizeWebsitePermission('publish_catalog', $websiteIds);
         }
         $commit = null;
-        $souvenir = Website::whereIn('id', $websiteIds)->where('domain', 'souvenirpernikahan.web.id')->first();
-        if ($souvenir && $data['status'] === 'published') {
+        $target = $data['status'] === 'published' ? SouvenirContentCreate::target($websiteIds) : null;
+        if ($target) {
             if (count($websiteIds) !== 1) return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
             try {
-                $commit = $onlineCreate->publish('products', $data, $souvenir, $request->file('cover_image'));
-                $data['source_url'] = 'https://souvenirpernikahan.web.id/produk/'.$data['slug'];
+                $commit = $onlineCreate->publish('products', $data, $target, $request->file('cover_image'));
+                $data['source_url'] = SouvenirContentCreate::sourceUrl($target, 'products', $data['slug']);
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_create' => $error->getMessage()]);
             }
@@ -119,7 +119,7 @@ class ProductController extends Controller
         ]);
     }
 
-    public function update(Request $request, Product $product, SouvenirProductEdit $onlineEdit)
+    public function update(Request $request, Product $product, SouvenirProductEdit $onlineEdit, SouvenirContentCreate $onlineCreate)
     {
         $websites = $this->availableWebsites();
         $selectedWebsite = $this->selectedWebsite($request, $websites);
@@ -148,6 +148,25 @@ class ProductController extends Controller
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
+        } elseif (! $product->source_url && $data['status'] === 'published') {
+            $target = SouvenirContentCreate::target($websiteIds, false);
+            if ($target) {
+                if (count($websiteIds) !== 1) {
+                    return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
+                }
+                try {
+                    $commit = $onlineCreate->publish('products', $data + $product->only(['public_price', 'public_price_max']), $target, $this->coverForPublication($request, $product->cover_image));
+                    $data['source_url'] = SouvenirContentCreate::sourceUrl($target, 'products', $data['slug']);
+                } catch (DomainException $error) {
+                    return back()->withInput()->withErrors(['online_create' => $error->getMessage()]);
+                }
+            }
+        } elseif ($product->source_url && ! $souvenir) {
+            try {
+                $commit = $onlineCreate->changeManaged($product, $request->user(), $data, $request->file('cover_image'), $websiteIds);
+            } catch (DomainException $error) {
+                return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
+            }
         }
         $data += $this->coverAttributes($request, 'products');
         DB::transaction(function () use ($product, $data, $websiteIds, $selectedWebsite) {
@@ -164,7 +183,7 @@ class ProductController extends Controller
                 : 'Produk berhasil diperbarui di SAKA. Website online tidak berubah.');
     }
 
-    public function destroy(Request $request, Product $product, SouvenirProductDeletion $onlineDeletion)
+    public function destroy(Request $request, Product $product, SouvenirProductDeletion $onlineDeletion, SouvenirContentCreate $onlineCreate)
     {
         $websites = $this->availableWebsites();
         $selectedWebsite = $this->selectedWebsite($request, $websites);
@@ -178,6 +197,12 @@ class ProductController extends Controller
             $this->authorizeWebsitePermission('publish_catalog', [$souvenir->id]);
             try {
                 $commit = $onlineDeletion->publish($product, $souvenir);
+            } catch (DomainException $error) {
+                return back()->withErrors(['delete' => $error->getMessage()]);
+            }
+        } elseif ($product->source_url && ! $souvenir) {
+            try {
+                $commit = $onlineCreate->changeManaged($product, $request->user(), null, null);
             } catch (DomainException $error) {
                 return back()->withErrors(['delete' => $error->getMessage()]);
             }

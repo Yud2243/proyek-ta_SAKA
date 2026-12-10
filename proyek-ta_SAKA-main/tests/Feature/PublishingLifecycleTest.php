@@ -19,7 +19,8 @@ class PublishingLifecycleTest extends TestCase
     {
         $this->mock(\App\Support\SouvenirContentCreate::class, fn ($mock) => $mock->shouldReceive('publish')->twice()->andReturn('mock-commit'));
         $this->mock(\App\Support\SouvenirProductEdit::class, fn ($mock) => $mock->shouldReceive('publish')->once()->andReturn('mock-commit'));
-        $this->mock(\App\Support\SouvenirProductDeletion::class, fn ($mock) => $mock->shouldReceive('publish')->once()->andReturn('mock-commit'));
+        $this->mock(\App\Support\SouvenirProductDeletion::class, fn ($mock) => $mock->shouldReceive('publish')->twice()->andReturn('mock-commit'));
+        $this->mock(\App\Support\SouvenirArticleEdit::class, fn ($mock) => $mock->shouldReceive('publish')->once()->andReturn('mock-commit'));
         config(['app.env' => 'local', 'filesystems.default' => 'private-test', 'filesystems.disks.private-test' => [
             'driver' => 'local', 'root' => storage_path('app/private'), 'url' => 'https://private.example.test',
         ]]);

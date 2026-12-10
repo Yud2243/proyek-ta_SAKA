@@ -6,9 +6,9 @@ use App\Http\Controllers\Concerns\RecordsActivity;
 use App\Http\Controllers\Concerns\StoresCoverImages;
 use App\Http\Controllers\Concerns\UsesWebsiteContext;
 use App\Models\Article;
-use App\Models\Website;
 use App\Support\SouvenirContentCreate;
 use App\Support\SouvenirArticleEdit;
+use App\Support\SouvenirProductDeletion;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -70,12 +70,12 @@ class ArticleController extends Controller
             $this->authorizeWebsitePermission('publish_article', $websiteIds);
         }
         $commit = null;
-        $souvenir = Website::whereIn('id', $websiteIds)->where('domain', 'souvenirpernikahan.web.id')->first();
-        if ($souvenir && $data['status'] === 'published') {
+        $target = $data['status'] === 'published' ? SouvenirContentCreate::target($websiteIds) : null;
+        if ($target) {
             if (count($websiteIds) !== 1) return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
             try {
-                $commit = $onlineCreate->publish('articles', $data, $souvenir, $request->file('cover_image'));
-                $data['source_url'] = 'https://souvenirpernikahan.web.id/blog/'.$data['slug'];
+                $commit = $onlineCreate->publish('articles', $data, $target, $request->file('cover_image'));
+                $data['source_url'] = SouvenirContentCreate::sourceUrl($target, 'articles', $data['slug']);
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_create' => $error->getMessage()]);
             }
@@ -101,7 +101,7 @@ class ArticleController extends Controller
         return view('articles.form', compact('article', 'websites', 'selectedWebsite'));
     }
 
-    public function update(Request $request, Article $article, SouvenirArticleEdit $onlineEdit)
+    public function update(Request $request, Article $article, SouvenirArticleEdit $onlineEdit, SouvenirContentCreate $onlineCreate)
     {
         $websites = $this->availableWebsites();
         $selectedWebsite = $this->selectedWebsite($request, $websites);
@@ -128,6 +128,25 @@ class ArticleController extends Controller
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
+        } elseif (! $article->source_url && $data['status'] === 'published') {
+            $target = SouvenirContentCreate::target($websiteIds, false);
+            if ($target) {
+                if (count($websiteIds) !== 1) {
+                    return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
+                }
+                try {
+                    $commit = $onlineCreate->publish('articles', $data, $target, $this->coverForPublication($request, $article->cover_image));
+                    $data['source_url'] = SouvenirContentCreate::sourceUrl($target, 'articles', $data['slug']);
+                } catch (DomainException $error) {
+                    return back()->withInput()->withErrors(['online_create' => $error->getMessage()]);
+                }
+            }
+        } elseif ($article->source_url && ! $souvenir) {
+            try {
+                $commit = $onlineCreate->changeManaged($article, $request->user(), $data, $request->file('cover_image'), $websiteIds);
+            } catch (DomainException $error) {
+                return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
+            }
         }
         $data += $this->coverAttributes($request, 'articles');
         DB::transaction(function () use ($article, $data, $websiteIds, $selectedWebsite) {
@@ -142,12 +161,31 @@ class ArticleController extends Controller
             ->with('success', $commit ? 'Artikel diperbarui dan dikirim ke GitHub. Deployment website belum diverifikasi.' : 'Artikel diperbarui di SAKA. Website online tidak berubah.');
     }
 
-    public function destroy(Request $request, Article $article)
+    public function destroy(Request $request, Article $article, SouvenirProductDeletion $onlineDeletion, SouvenirContentCreate $onlineCreate)
     {
         $websites = $this->availableWebsites();
         $selectedWebsite = $this->selectedWebsite($request, $websites);
         $this->ensureContentAccess($article, $websites, $selectedWebsite);
         $this->authorizeWebsitePermission('delete_article', $article->websites->modelKeys());
+        $souvenir = $article->websites->firstWhere('domain', 'souvenirpernikahan.web.id');
+        $commit = null;
+        if ($souvenir && $article->source_url) {
+            if ($article->websites->count() !== 1) {
+                return back()->withErrors(['delete' => 'Artikel terhubung ke beberapa website. Penghapusan online dibatalkan.']);
+            }
+            $this->authorizeWebsitePermission('publish_article', [$souvenir->id]);
+            try {
+                $commit = $onlineDeletion->publish($article, $souvenir);
+            } catch (DomainException $error) {
+                return back()->withErrors(['delete' => $error->getMessage()]);
+            }
+        } elseif ($article->source_url && ! $souvenir) {
+            try {
+                $commit = $onlineCreate->changeManaged($article, $request->user(), null, null);
+            } catch (DomainException $error) {
+                return back()->withErrors(['delete' => $error->getMessage()]);
+            }
+        }
         DB::transaction(function () use ($article) {
             $this->recordActivity('delete', $article, "Menghapus artikel {$article->title}.");
             $article->delete();
@@ -155,7 +193,9 @@ class ArticleController extends Controller
 
         $response = $selectedWebsite ? redirect()->route('articles.index', ['website' => $selectedWebsite->id]) : back();
 
-        return $response->with('success', 'Artikel berhasil dihapus dari SAKA. Website online tidak berubah.');
+        return $response->with('success', $commit
+            ? 'Artikel dihapus dari SAKA dan dikirim ke GitHub. Deployment website belum diverifikasi.'
+            : 'Artikel berhasil dihapus dari SAKA. Website online tidak berubah.');
     }
 
     private function data(Request $request, ?Article $article = null): array
@@ -177,7 +217,7 @@ class ArticleController extends Controller
 
         $data = collect($validated)->except(['website_ids', 'cover_image'])->all();
         $data['slug'] = $this->uniqueSlug($validated['slug'] ?? $article?->slug ?? $validated['title'], $article?->id);
-        $data['published_at'] = $data['status'] === 'published' ? ($data['published_at'] ?? now()) : null;
+        $data['published_at'] = $data['status'] === 'published' ? ($data['published_at'] ?? $article?->published_at ?? now()) : null;
 
         return [$data, $validated['website_ids']];
     }

@@ -1,0 +1,36 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { build } = require('./saka-static-content.cjs');
+
+for (const [directory, domain, name, products, catalog, blog, stylesheet = '/assets/css/style.css'] of [
+  ['hampers-lebaran', 'hamperslebaran.biz.id', 'Hampers Lebaran', 'paket', 'paket.html', 'blog.html'],
+  ['parcel-lebaran', 'parcellebaran.web.id', 'Parcel Lebaran', 'paket', 'paket.html', 'blog.html'],
+  ['goodebag-custom', 'goodiebag.web.id', 'Goodie Bag', 'produk', 'produk/index.html', 'blog/index.html'],
+  ['souvenir-wisudaa', 'souvenirwisuda.web.id', 'Souvenir Wisuda', 'paket', 'paket.html', 'blog.html'],
+  ['website-lebaran', 'souvenirlebaran.web.id', 'Souvenir Lebaran', 'paket', 'paket/index.html', 'blog/index.html', '/assets/css/base.css'],
+]) {
+  test(`builds new product and article pages for ${name}`, t => {
+    const root = path.resolve(__dirname, '..', directory);
+    const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'saka-static-'));
+    t.after(() => {
+      if (path.dirname(staging) === os.tmpdir() && /^saka-static-[a-z0-9]+$/i.test(path.basename(staging))) fs.rmSync(staging, { recursive: true, force: true });
+    });
+    const output = path.join(staging, 'dist');
+    build(root, { domain, name, products, catalog, blog, stylesheet }, output, {
+      version: 1,
+      products: { 'saka-produk-uji': { name: 'Produk & Foto', public_price: 59000 } },
+      articles: { 'saka-artikel-uji': { title: 'Artikel Uji', content: 'Isi artikel.' } },
+    });
+    const html = relative => fs.readFileSync(path.join(output, relative), 'utf8');
+    assert.match(html(`${products}/saka-produk-uji.html`), /<h1>Produk &amp; Foto<\/h1>/);
+    assert.match(html(catalog), new RegExp(`/${products}/saka-produk-uji`));
+    assert.match(html(blog), /\/blog\/saka-artikel-uji/);
+    assert.match(html('blog/saka-artikel-uji.html'), /Isi artikel\./);
+    assert.match(html('sitemap.xml'), /\/blog\/saka-artikel-uji/);
+  });
+}

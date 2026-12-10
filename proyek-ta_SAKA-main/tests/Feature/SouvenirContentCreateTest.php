@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Models\Website;
+use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -48,6 +49,43 @@ class SouvenirContentCreateTest extends TestCase
         $this->assertDatabaseMissing('products', ['slug' => 'tidak-tersimpan']);
     }
 
+    public function test_static_hampers_site_can_create_edit_and_delete_a_managed_product(): void
+    {
+        config(['services.github.site_tokens' => ['hamperslebaran.biz.id' => 'hampers-test-token']]);
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']));
+        $site = Website::create(['name' => 'Hampers', 'slug' => 'hampers', 'domain' => 'hamperslebaran.biz.id', 'api_key' => 'key', 'is_active' => true]);
+        $site->repository()->create(['owner' => 'laudyaregina32-art', 'repository' => 'hampers-lebaran', 'branch' => 'main', 'product_directory' => 'paket', 'article_directory' => 'blog']);
+        $manifest = '{"version":1,"products":{},"articles":{}}';
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use (&$manifest) {
+            $this->assertStringContainsString('/laudyaregina32-art/hampers-lebaran/', $request->url());
+            $this->assertTrue($request->hasHeader('Authorization', 'Bearer hampers-test-token'));
+            if (str_contains($request->url(), '/contents/paket/')) {
+                return Http::response([], 404);
+            }
+            if ($request->method() === 'PUT') {
+                $manifest = base64_decode($request['content']);
+                return Http::response(['commit' => ['sha' => 'commit'], 'content' => ['sha' => 'new-sha']]);
+            }
+            $content = str_contains($request->url(), 'saka-created-content.json') ? $manifest : 'build';
+
+            return Http::response(['type' => 'file', 'sha' => 'old-sha', 'content' => base64_encode($content)]);
+        });
+
+        $form = ['name' => 'Produk Uji', 'price' => 12345, 'status' => 'published', 'website_ids' => [$site->id]];
+        $this->post(route('products.store'), $form)->assertSessionHasNoErrors();
+        $product = Product::where('slug', 'produk-uji')->firstOrFail();
+        $this->assertSame('https://hamperslebaran.biz.id/paket/produk-uji', $product->source_url);
+        $form['name'] = 'Produk diperbarui';
+        $this->put(route('products.update', $product), $form)->assertSessionHasNoErrors();
+        $published = json_decode($manifest, true)['products']['produk-uji'];
+        $this->assertSame('Produk diperbarui', $published['name']);
+        $this->assertArrayNotHasKey('price', $published);
+        $this->delete(route('products.destroy', $product))->assertSessionHasNoErrors();
+        $this->assertSame([], json_decode($manifest, true)['products']);
+        $this->assertDatabaseMissing('products', ['id' => $product->id]);
+    }
+
     private function fixture(): Website
     {
         config(['services.github.token' => 'test-token', 'services.github.site_tokens' => []]);
@@ -65,7 +103,7 @@ class SouvenirContentCreateTest extends TestCase
             if ($request->method() === 'PUT') return Http::response(['commit' => ['sha' => 'commit'], 'content' => ['sha' => 'new-sha']]);
             if (str_contains($url, '/produk/') || str_contains($url, '/blog/')) return Http::response([], 404);
             $content = str_contains($url, 'saka-created-content.json') ? '{"version":1,"products":{},"articles":{}}'
-                : (str_contains($url, 'saka-deleted-products.json') ? '{"version":1,"slugs":[]}' : 'sample');
+                : (str_contains($url, 'saka-deleted-') ? '{"version":1,"slugs":[]}' : 'sample');
             return Http::response(['type' => 'file', 'sha' => 'old-sha', 'content' => base64_encode($content)]);
         });
     }

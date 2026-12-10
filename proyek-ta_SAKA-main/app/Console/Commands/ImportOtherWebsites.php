@@ -14,18 +14,19 @@ use Throwable;
 
 class ImportOtherWebsites extends Command
 {
-    protected $signature = 'saka:import-lain {site : goodiebag atau wisuda} {--apply : Simpan ke database lokal}';
-    protected $description = 'Impor salinan konten Goodie Bag atau Souvenir Wisuda';
+    protected $signature = 'saka:import-lain {site : goodiebag, wisuda, atau lebaran} {--apply : Simpan ke database lokal}';
+    protected $description = 'Impor salinan konten Goodie Bag, Souvenir Wisuda, atau Souvenir Lebaran';
 
     public function handle(): int
     {
         $sites = [
             'goodiebag' => ['dir' => 'goodebag-custom', 'domain' => 'goodiebag.web.id', 'owner' => 'Devaliana04', 'repo' => 'goodebag-custom', 'branch' => 'main', 'products' => 'produk', 'images' => 'assets/images'],
             'wisuda' => ['dir' => 'souvenir-wisudaa', 'domain' => 'souvenirwisuda.web.id', 'owner' => 'napis115', 'repo' => 'souvenir-wisudaa', 'branch' => 'master', 'products' => 'paket', 'images' => 'assets/img'],
+            'lebaran' => ['dir' => 'website-lebaran', 'domain' => 'souvenirlebaran.web.id', 'owner' => 'samidgtg101', 'repo' => 'website-lebaran', 'branch' => 'main', 'products' => 'paket', 'images' => 'assets/img'],
         ];
         $key = $this->argument('site');
         if (! isset($sites[$key])) {
-            $this->error('Pilih goodiebag atau wisuda.');
+            $this->error('Pilih goodiebag, wisuda, atau lebaran.');
             return self::FAILURE;
         }
         $site = $sites[$key];
@@ -158,9 +159,11 @@ class ImportOtherWebsites extends Command
             }
             $data += ['name' => $title, 'price' => $price, 'description' => $description];
         } else {
-            $query = $key === 'goodiebag'
-                ? '//main//*[contains(concat(" ",normalize-space(@class)," ")," content-body ") or contains(concat(" ",normalize-space(@class)," ")," article-content ")]'
-                : '//main//article[contains(concat(" ",normalize-space(@class)," ")," prose ")]';
+            $query = match ($key) {
+                'goodiebag' => '//main//*[contains(concat(" ",normalize-space(@class)," ")," content-body ") or contains(concat(" ",normalize-space(@class)," ")," article-content ")]',
+                'lebaran' => '//main//article[contains(concat(" ",normalize-space(@class)," ")," lb-article-body ")]',
+                'wisuda' => '//main//article[contains(concat(" ",normalize-space(@class)," ")," prose ")]',
+            };
             $body = $xpath->query($query)->item(0);
             if (! $body) throw new RuntimeException('Isi artikel tidak ditemukan.');
             $lines = [];

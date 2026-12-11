@@ -15,7 +15,7 @@
         <div class="mt-3 space-y-2">
             @forelse($websites as $website)
                 <label class="flex cursor-pointer items-start gap-2 rounded-lg p-2 hover:bg-slate-50">
-                    <input class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" type="checkbox" name="website_ids[]" value="{{ $website->id }}" @checked(in_array($website->id, (array) $selectedWebsiteIds))>
+                    <input class="mt-0.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500" type="checkbox" name="website_ids[]" value="{{ $website->id }}" @checked(in_array($website->id, (array) $selectedWebsiteIds))>
                     <span><span class="block text-sm font-medium text-slate-700">{{ $website->name }}</span><span class="block text-xs text-slate-400">{{ $website->domain }}</span></span>
                 </label>
             @empty

@@ -4,6 +4,9 @@
 
 @section('content')
     @php($websiteParams = $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
+    @php($layout = $article->editableLayout())
+    @php($blocks = old('structured_article') ? old('article_blocks', []) : $layout['blocks'])
+    @php($savedPhotos = array_column($layout['blocks'], 'image'))
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
         <a href="{{ route('articles.index', $websiteParams) }}" class="ui-link"><span aria-hidden="true">←</span> Daftar artikel</a>
         @include('partials.original-page', ['sourceUrl' => $article->source_url])
@@ -13,26 +16,86 @@
         <p class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Mengubah teks artikel akan menerbitkan teks dari SAKA sebagai teks biasa; format, tautan, dan gambar di dalam isi artikel lama tidak ikut terbawa. Foto sampul tetap dapat diubah terpisah.</p>
     @endif
 
-    <form method="POST" enctype="multipart/form-data" action="{{ $article->exists ? route('articles.update', ['article' => $article] + $websiteParams) : route('articles.store', $websiteParams) }}" class="ui-form-grid">
+    <form method="POST" enctype="multipart/form-data" action="{{ $article->exists ? route('articles.update', ['article' => $article] + $websiteParams) : route('articles.store', $websiteParams) }}" class="ui-form-grid" data-article-editor data-internal-links-url="{{ route('articles.internal-links') }}" data-article-id="{{ $article->id }}" data-fixed-websites="{{ $selectedWebsite ? ($article->exists ? implode(',', $article->websites->modelKeys()) : $selectedWebsite->id) : '' }}">
         @csrf
         @if($article->exists) @method('PUT') @endif
+        <input type="hidden" name="structured_article" value="1">
 
         <section class="ui-panel" aria-labelledby="article-content-heading">
-            <div class="ui-panel-header"><h2 class="ui-panel-title" id="article-content-heading">Isi artikel</h2></div>
+            <div class="ui-panel-header">
+                <h2 class="ui-panel-title" id="article-content-heading">Isi artikel</h2>
+                <button type="button" class="btn-secondary" data-open-article-preview aria-controls="article-preview" hidden>Pratinjau</button>
+            </div>
             <div class="ui-form-card">
                 <x-content-field name="title" label="Judul artikel" required>
-                    <input class="form-input" id="title" name="title" value="{{ old('title', $article->title) }}" maxlength="180" required @error('title') aria-invalid="true" aria-describedby="title-error" @enderror>
+                    <input class="form-input ui-editor-title ui-article-title" id="title" name="title" value="{{ old('title', $article->title) }}" maxlength="180" required @error('title') aria-invalid="true" aria-describedby="title-error" @enderror>
+                </x-content-field>
+                <x-content-field name="cover_image" label="Foto sampul" hint="JPG, PNG, atau WebP maksimal 2 MB.">
+                    <div class="ui-article-cover-frame mt-2" data-article-photo>
+                        <span data-photo-placeholder @if($article->cover_image) hidden @endif>Foto sampul tampil di bawah judul.</span>
+                        <img data-photo-image @if($article->cover_image) src="{{ asset('storage/'.$article->cover_image) }}" @else hidden @endif alt="Foto sampul artikel">
+                    </div>
+                    <input class="form-input" type="file" id="cover_image" name="cover_image" accept="image/jpeg,image/png,image/webp" aria-describedby="cover_image-hint @error('cover_image') cover_image-error @enderror" data-photo-input data-saved-src="{{ $article->cover_image ? asset('storage/'.$article->cover_image) : '' }}">
                 </x-content-field>
                 <x-content-field name="excerpt" label="Ringkasan" hint="Cuplikan singkat yang tampil di daftar artikel.">
                     <textarea class="form-input" rows="3" id="excerpt" name="excerpt" maxlength="600" aria-describedby="excerpt-hint @error('excerpt') excerpt-error @enderror">{{ old('excerpt', $article->excerpt) }}</textarea>
                 </x-content-field>
-                <x-content-field name="content" label="Teks artikel" required>
-                    <textarea class="form-input" rows="10" id="content" name="content" required @error('content') aria-invalid="true" aria-describedby="content-error" @enderror>{{ old('content', $article->content) }}</textarea>
+                <x-content-field name="content" label="Paragraf pembuka" required>
+                    <textarea class="form-input ui-editor-text" rows="5" id="content" name="content" required @error('content') aria-invalid="true" aria-describedby="content-error" @enderror>{{ old('content', $layout['intro']) }}</textarea>
                 </x-content-field>
-                <x-content-field name="cover_image" label="Foto sampul" hint="JPG, PNG, atau WebP maksimal 2 MB.">
-                    <input class="form-input" type="file" id="cover_image" name="cover_image" accept="image/jpeg,image/png,image/webp" aria-describedby="cover_image-hint @error('cover_image') cover_image-error @enderror">
-                    @if($article->cover_image)<img src="{{ asset('storage/'.$article->cover_image) }}" alt="Foto sampul saat ini" class="mt-3 h-24 w-24 rounded-lg object-cover">@endif
-                </x-content-field>
+
+                <div class="ui-article-sections" aria-labelledby="article-sections-heading">
+                    <h3 class="ui-panel-title" id="article-sections-heading">Bagian artikel</h3>
+                    <p class="mt-1 text-sm text-slate-600">Setiap subjudul otomatis masuk ke daftar isi.</p>
+                    @error('article_blocks')<p role="alert" class="mt-2 text-sm text-rose-800">{{ $message }}</p>@enderror
+                    <div class="ui-article-blocks" data-article-blocks>
+                        @foreach((array) $blocks as $index => $block)
+                            @continue(!is_array($block) || !in_array($block['type'] ?? '', ['heading', 'paragraph', 'image'], true))
+                            @php($photo = $block['image'] ?? $block['existing'] ?? null)
+                            @include('articles.layout-block', ['block' => $block, 'index' => $index, 'photo' => in_array($photo, $savedPhotos, true) ? $photo : null])
+                        @endforeach
+                    </div>
+                    <div class="ui-article-add-row" data-article-tools hidden>
+                        @foreach(['heading' => 'Subjudul', 'paragraph' => 'Paragraf', 'image' => 'Foto'] as $type => $label)
+                            <button type="button" class="btn-secondary" data-article-add="{{ $type }}"><span aria-hidden="true">+</span> {{ $label }}</button>
+                            <template data-article-template="{{ $type }}">
+                                @include('articles.layout-block', ['block' => ['type' => $type], 'index' => '__BLOCK__', 'photo' => null])
+                            </template>
+                        @endforeach
+                    </div>
+                </div>
+
+                <label class="ui-article-link-setting">
+                    <input type="hidden" name="auto_internal_links" value="0">
+                    <input type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-sky-700" name="auto_internal_links" value="1" data-auto-internal-links @checked((bool) old('auto_internal_links', $layout['auto_links'] ?? true))>
+                    <span>
+                        <span class="block text-sm font-extrabold text-sky-950">Internal link otomatis</span>
+                        <span class="mt-1 block text-sm leading-5 text-slate-700">SAKA memilih tautan dari isi artikel dan website yang dipilih.</span>
+                    </span>
+                </label>
+
+                <details id="article-preview" class="ui-article-preview" data-article-preview hidden>
+                    <summary class="ui-disclosure">Pratinjau artikel</summary>
+                    <p class="mt-2 text-xs font-semibold text-sky-900" role="status" data-internal-links-status hidden></p>
+                    <article class="ui-article-preview-page">
+                        <header>
+                            <h2 data-preview-title>Judul artikel</h2>
+                            <time data-preview-date hidden></time>
+                        </header>
+                        <img class="ui-article-preview-cover" data-preview-cover alt="Foto sampul artikel" hidden>
+                        <p class="ui-article-preview-lead" data-preview-excerpt hidden></p>
+                        <p class="ui-article-copy" data-preview-intro hidden></p>
+                        <nav class="ui-article-contents" data-preview-toc aria-label="Daftar isi" hidden>
+                            <p>Daftar isi</p>
+                            <ol></ol>
+                        </nav>
+                        <div class="ui-article-preview-body" data-preview-body></div>
+                        <nav class="ui-article-contents" data-preview-related aria-label="Baca juga" hidden>
+                            <p>Baca juga</p>
+                            <ul></ul>
+                        </nav>
+                    </article>
+                </details>
                 <details class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" @if($errors->hasAny(['category', 'slug', 'meta_title', 'meta_description'])) open @endif>
                     <summary class="ui-disclosure">Kategori, URL, dan SEO</summary>
                     <div class="mt-4 space-y-4">
@@ -56,7 +119,7 @@
         </section>
 
         <aside class="min-w-0 space-y-4">
-            <section class="ui-panel ui-form-card">
+            <section class="ui-panel ui-form-card ui-editor-publish">
                 <h2 class="ui-panel-title">Publikasi</h2>
                 <x-content-field name="status" label="Status">
                     <select class="form-input" id="status" name="status">
@@ -67,6 +130,7 @@
                 <x-content-field name="published_at" label="Jadwal terbit" hint="Jika statusnya Publikasi, kosongkan untuk terbit sekarang.">
                     <input class="form-input" id="published_at" type="datetime-local" name="published_at" value="{{ old('published_at', $article->published_at?->format('Y-m-d\TH:i')) }}" aria-describedby="published_at-hint @error('published_at') published_at-error @enderror">
                 </x-content-field>
+                <p class="text-xs leading-5 text-slate-600">Judul, teks, foto sampul, dan internal link ikut diterbitkan untuk artikel baru dari SAKA. Daftar isi dan foto tambahan tersedia di pratinjau SAKA.</p>
             </section>
             @include('partials.content-websites', ['content' => $article])
             <button class="btn-primary w-full" type="submit" @disabled($websites->isEmpty())>{{ $article->exists ? 'Simpan perubahan' : 'Simpan artikel' }}</button>

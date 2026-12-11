@@ -6,7 +6,7 @@
     <title>Masuk · SAKA Hub</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="grid min-h-screen place-items-center p-4 sm:p-8">
+<body class="ui-app-shell grid min-h-screen place-items-center p-4 sm:p-8">
     <main class="grid w-full max-w-[64rem] gap-3 lg:grid-cols-2">
         <div class="ui-login-brand min-h-[33rem]">
             <div class="ui-brand text-xl"><span class="ui-brand-mark" aria-hidden="true">S</span> SAKA Hub</div>
@@ -26,12 +26,12 @@
                     <label class="form-label" for="password">Kata sandi</label>
                     <div class="relative">
                         <input class="form-input pr-28" type="password" id="password" name="password" autocomplete="current-password" @error('password') aria-invalid="true" aria-describedby="password-error" @enderror required>
-                        <button type="button" hidden class="absolute inset-y-1.5 right-1.5 rounded-md px-2.5 text-xs font-bold text-indigo-800 hover:bg-indigo-50" data-password-toggle aria-controls="password">Tampilkan</button>
+                        <button type="button" hidden class="absolute inset-y-1.5 right-1.5 rounded-md px-2.5 text-xs font-bold text-sky-800 hover:bg-sky-50" data-password-toggle aria-controls="password">Tampilkan</button>
                     </div>
                     @error('password')<p id="password-error" class="mt-2 text-sm text-rose-700">{{ $message }}</p>@enderror
                 </div>
                 <label class="flex w-fit items-center gap-2 text-sm font-medium text-slate-700">
-                    <input type="checkbox" name="remember" value="1" @checked(old('remember')) class="h-4 w-4 accent-indigo-700"> Ingat saya
+                    <input type="checkbox" name="remember" value="1" @checked(old('remember')) class="h-4 w-4 accent-sky-700"> Ingat saya
                 </label>
                 <button class="btn-primary w-full" type="submit">Masuk</button>
             </form>

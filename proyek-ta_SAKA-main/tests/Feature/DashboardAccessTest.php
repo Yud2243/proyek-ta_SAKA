@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\Website;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class DashboardAccessTest extends TestCase
@@ -36,6 +37,18 @@ class DashboardAccessTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_dashboard_uses_an_available_cover_when_the_latest_file_is_missing(): void
+    {
+        Storage::fake('public')->put('imports/wisuda/available.jpg', 'photo');
+        $site = Website::create(['name' => 'Souvenir Wisuda', 'slug' => 'wisuda', 'domain' => 'souvenirwisuda.web.id', 'api_key' => 'key', 'is_active' => true]);
+        $site->products()->create(['name' => 'Produk pertama', 'slug' => 'produk-pertama', 'price' => 10000, 'status' => 'published', 'cover_image' => 'imports/wisuda/available.jpg']);
+        $site->products()->create(['name' => 'Produk terbaru', 'slug' => 'produk-terbaru', 'price' => 10000, 'status' => 'published', 'cover_image' => 'imports/wisuda/missing.jpg']);
+
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']))->get(route('dashboard'))
+            ->assertOk()->assertSee('/storage/imports/wisuda/available.jpg?v=')
+            ->assertSee('data-dashboard-cover-blur', false)->assertDontSee('missing.jpg');
+    }
+
     public function test_super_admin_can_assign_per_website_permissions_from_the_dashboard(): void
     {
         $superAdmin = User::factory()->create(['role' => 'super_admin']);
@@ -47,6 +60,7 @@ class DashboardAccessTest extends TestCase
             'is_active' => true,
         ]);
         $this->actingAs($superAdmin);
+        $this->get(route('users.create'))->assertOk()->assertSee('Simpan dan selesai');
 
         $this->post(route('users.store'), [
             'name' => 'Admin CMS',
@@ -56,7 +70,8 @@ class DashboardAccessTest extends TestCase
             'password_confirmation' => 'strong-password',
             'website_ids' => [$website->id],
             'permissions' => [$website->id => ['view_website', 'read_catalog']],
-        ])->assertSessionHasNoErrors()->assertRedirect(route('users.index'));
+        ])->assertSessionHasNoErrors()->assertRedirect(route('users.index'))
+            ->assertSessionHas('success', 'Akun Admin CMS berhasil ditambahkan.');
 
         $admin = User::where('email', 'admin-cms@example.test')->firstOrFail();
         $permissions = json_decode(

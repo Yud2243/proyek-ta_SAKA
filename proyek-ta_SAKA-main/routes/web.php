@@ -35,6 +35,7 @@ Route::middleware('auth')->group(function () {
         ->whereIn('type', ['produk', 'artikel'])->name('sites.preview');
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
     Route::resource('products', ProductController::class)->except('show');
+    Route::post('/articles/internal-links', [ArticleController::class, 'internalLinks'])->name('articles.internal-links');
     Route::resource('articles', ArticleController::class)->except('show');
 
     Route::middleware('role:super_admin')->group(function () {

@@ -35,18 +35,29 @@ class SouvenirArticleEdit
             if (array_key_exists($field, $data) && (string) $data[$field] !== (string) $article->{$field}) $changes[$field] = (string) $data[$field];
         }
         if (isset($changes['content']) && mb_strlen($changes['content']) > 200000) throw new DomainException('Isi artikel maksimal 200.000 karakter untuk website.');
-        if (! $changes && ! $image) return null;
+        $requestedLinks = $data['internal_links'] ?? null;
+        if (! $changes && ! $image && $requestedLinks === null) return null;
         $file = $this->github->readFile($repo, 'saka-article-edits.json');
         $builder = $this->github->readFile($repo, 'scripts/saka-article-editor.cjs');
         if (! $file || ! $builder) throw new DomainException('Sambungan edit artikel belum dipasang di website.');
         try { $manifest = json_decode($file['content'], true, 512, JSON_THROW_ON_ERROR); }
         catch (JsonException) { throw new DomainException('Data edit artikel di GitHub tidak valid.'); }
         if (! is_array($manifest) || ($manifest['version'] ?? null) !== 1 || ! isset($manifest['articles']) || ! is_array($manifest['articles'])) throw new DomainException('Format data artikel di GitHub tidak valid.');
+        $existing = $manifest['articles'][$slug] ?? [];
+        if (! is_array($existing)) throw new DomainException('Data artikel di GitHub tidak valid.');
         if (! $this->github->readFile($repo, 'blog/'.$slug.'.html')) {
             $created = $this->github->readFile($repo, 'saka-created-content.json');
             $createdData = $created ? json_decode($created['content'], true) : null;
             if (! is_array($createdData) || ($createdData['version'] ?? null) !== 1 || ! isset($createdData['articles'][$slug])) throw new DomainException('Halaman artikel tidak ditemukan di GitHub.');
+            $currentLinks = $existing['internal_links'] ?? $createdData['articles'][$slug]['internal_links'] ?? [];
+            if ($requestedLinks !== null && $requestedLinks !== $currentLinks) {
+                if (! $this->github->readFile($repo, 'scripts/saka-article-links.cjs')) {
+                    throw new DomainException('Internal link belum aktif di website ini.');
+                }
+                $changes['internal_links'] = $requestedLinks;
+            }
         }
+        if (! $changes && ! $image) return null;
         if ($image) {
             $extension = match ($image->getMimeType()) {
                 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp',
@@ -58,8 +69,6 @@ class SouvenirArticleEdit
             $this->github->writeFile($repo, $path, $bytes, null, 'Upload article image from SAKA Hub');
             $changes['image'] = '/'.$path;
         }
-        $existing = $manifest['articles'][$slug] ?? [];
-        if (! is_array($existing)) throw new DomainException('Data artikel di GitHub tidak valid.');
         $manifest['articles'][$slug] = array_merge($existing, $changes);
         $result = $this->github->writeFile($repo, 'saka-article-edits.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n", $file['sha'], 'Update article from SAKA Hub');
         return $result['commit_sha'];

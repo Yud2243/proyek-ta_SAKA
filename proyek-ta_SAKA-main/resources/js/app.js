@@ -1,4 +1,10 @@
 import './bootstrap';
+import './article-editor';
+
+for (const image of document.querySelectorAll('[data-dashboard-cover]')) {
+    if (image.complete && !image.naturalWidth) image.remove();
+    else image.addEventListener('error', () => image.remove(), { once: true });
+}
 
 const mobileMenu = document.querySelector('[data-mobile-menu]');
 if (mobileMenu) {
@@ -26,16 +32,49 @@ if (passwordToggle) {
 }
 
 const directory = document.querySelector('[data-site-directory]');
-const search = directory?.querySelector('[data-site-search]');
-if (search) {
+if (directory) {
+    const track = directory.querySelector('[data-site-track]');
     const entries = [...directory.querySelectorAll('[data-site-entry]')];
-    const noResults = directory.querySelector('[data-site-no-results]');
-    search.hidden = false;
-    search.querySelector('input').addEventListener('input', (event) => {
-        const query = event.target.value.trim().toLocaleLowerCase('id');
-        for (const entry of entries) {
-            entry.hidden = !entry.textContent.toLocaleLowerCase('id').includes(query);
+    const controls = directory.querySelector('[data-site-controls]');
+    const previous = controls?.querySelector('[data-site-previous]');
+    const next = controls?.querySelector('[data-site-next]');
+
+    function updateControls() {
+        if (!controls) return;
+
+        const maxScroll = track.scrollWidth - track.clientWidth;
+        controls.hidden = maxScroll <= 1;
+        previous.setAttribute('aria-disabled', String(track.scrollLeft <= 1));
+        next.setAttribute('aria-disabled', String(track.scrollLeft >= maxScroll - 1));
+    }
+
+    if (controls) {
+        for (const [button, direction] of [[previous, -1], [next, 1]]) {
+            button.addEventListener('click', () => {
+                if (button.getAttribute('aria-disabled') === 'true') return;
+
+                const card = entries.find((entry) => !entry.hidden);
+                const gap = parseFloat(getComputedStyle(track).columnGap);
+                track.scrollBy({ left: direction * (card.getBoundingClientRect().width + gap) });
+            });
         }
-        noResults.hidden = entries.some((entry) => !entry.hidden);
-    });
+        track.addEventListener('scroll', updateControls, { passive: true });
+        new ResizeObserver(updateControls).observe(track);
+        updateControls();
+    }
+
+    const search = directory.querySelector('[data-site-search]');
+    if (search) {
+        const noResults = directory.querySelector('[data-site-no-results]');
+        search.hidden = false;
+        search.querySelector('input').addEventListener('input', (event) => {
+            const query = event.target.value.trim().toLocaleLowerCase('id');
+            for (const entry of entries) {
+                entry.hidden = !entry.textContent.toLocaleLowerCase('id').includes(query);
+            }
+            noResults.hidden = entries.some((entry) => !entry.hidden);
+            track.scrollTo({ left: 0, behavior: 'instant' });
+            updateControls();
+        });
+    }
 }

@@ -130,13 +130,11 @@ class ImportOtherWebsites extends Command
             throw new RuntimeException('Judul tidak ditemukan.');
         }
         $description = $first('//meta[@name="description"]/@content');
-        $imageUrl = $first('//meta[@property="og:image"]/@content');
-        $imagePath = parse_url($imageUrl, PHP_URL_PATH) ?: '';
-        $assets = realpath($root.'/assets');
-        $relative = preg_replace('~^.*?/assets/~', 'assets/', str_replace('\\', '/', $imagePath));
-        $cover = $assets && $relative ? realpath($root.'/'.ltrim(rawurldecode($relative), '/')) : false;
-        if (! $cover || ! str_starts_with($cover, $assets.DIRECTORY_SEPARATOR) || ! preg_match('/\.(webp|png|jpe?g)$/iD', $cover)) {
-            $cover = null;
+        $cover = $this->localCover($root, $first('//meta[@property="og:image"]/@content'));
+        if ($key === 'wisuda') {
+            $cover = $this->localCover($root, $first('//main//img/@src')) ?? $cover;
+        } elseif ($key === 'lebaran' && $type === 'articles' && ! $cover) {
+            $cover = $this->lebaranArticleCover($root, $folder, $slug);
         }
         $canonical = $first('//link[@rel="canonical"]/@href');
         $canonicalHost = parse_url($canonical, PHP_URL_HOST);
@@ -176,6 +174,34 @@ class ImportOtherWebsites extends Command
             $data += ['title' => $title, 'excerpt' => mb_substr($description, 0, 600), 'content' => implode("\n\n", $lines), 'meta_title' => mb_substr($first('//title'), 0, 180), 'meta_description' => mb_substr($description, 0, 300), 'published_at' => $date[1] ?? null];
         }
         return ['cover' => $cover, 'data' => $data];
+    }
+
+    private function localCover(string $root, string $url): ?string
+    {
+        $path = rawurldecode(str_replace('\\', '/', (string) parse_url($url, PHP_URL_PATH)));
+        $assets = realpath($root.'/assets');
+        if (! $assets || ! preg_match('~(?:^|/)assets/(.+\.(?:webp|png|jpe?g))$~iD', $path, $matches)) {
+            return null;
+        }
+
+        $file = realpath($assets.'/'.$matches[1]);
+
+        return $file && str_starts_with($file, $assets.DIRECTORY_SEPARATOR) && is_file($file) ? $file : null;
+    }
+
+    private function lebaranArticleCover(string $root, string $folder, string $slug): ?string
+    {
+        $index = $root.'/'.$folder.'/index.html';
+        if (! is_file($index) || ! ($html = file_get_contents($index))) {
+            return null;
+        }
+
+        $doc = new DOMDocument;
+        $doc->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($doc);
+        $image = $xpath->evaluate("string((//main//a[@href='{$slug}.html']/ancestor::*[.//img][1]//img/@src)[1])");
+
+        return $this->localCover($root, $image);
     }
 
     private function productPrice(mixed $json): ?int

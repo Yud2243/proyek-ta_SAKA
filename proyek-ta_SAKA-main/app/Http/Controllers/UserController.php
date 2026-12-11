@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Support\WebsitePermissions;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
@@ -32,16 +33,20 @@ class UserController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
-        $user = User::create([
-            'name' => $data['name'],
-            'email' => $data['email'],
-            'role' => $data['role'],
-            'password' => Hash::make($data['password']),
-        ]);
-        $this->syncAccess($user, $data['website_ids'] ?? [], $data['permissions'] ?? []);
-        $this->recordActivity('create', $user, "Menambahkan akun {$user->name}.");
+        $user = DB::transaction(function () use ($data) {
+            $user = User::create([
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'role' => $data['role'],
+                'password' => Hash::make($data['password']),
+            ]);
+            $this->syncAccess($user, $data['website_ids'] ?? [], $data['permissions'] ?? []);
+            $this->recordActivity('create', $user, "Menambahkan akun {$user->name}.");
 
-        return redirect()->route('users.index')->with('success', 'Akun berhasil ditambahkan.');
+            return $user;
+        });
+
+        return redirect()->route('users.index')->with('success', "Akun {$user->name} berhasil ditambahkan.");
     }
 
     public function edit(User $user)

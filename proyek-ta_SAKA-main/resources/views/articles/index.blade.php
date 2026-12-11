@@ -2,52 +2,48 @@
 
 @section('title', 'Artikel')
 
+@push('page-scripts')
+    @vite('resources/js/content-photos.jsx')
+@endpush
+
 @section('content')
     @php($websiteParams = $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
     @include('partials.content-toolbar', ['resource' => 'articles', 'addLabel' => 'Tambah artikel', 'canCreate' => $canCreateArticle])
 
-    <section class="ui-panel" aria-label="Daftar artikel">
+    <section aria-label="Daftar artikel">
         @if($articles->isEmpty())
-            <div class="px-5 py-12 text-center">
+            <div class="ui-panel px-5 py-12 text-center">
                 <p class="text-base font-extrabold text-slate-900">Belum ada artikel</p>
                 <p class="mt-2 text-sm text-slate-600">Klik Tambah artikel untuk mulai menulis.</p>
             </div>
         @else
-            <div class="overflow-x-auto">
-                <table class="ui-table ui-content-table" role="table">
-                    <thead><tr><th scope="col">Artikel</th>@unless($selectedWebsite)<th scope="col">Website</th>@endunless<th scope="col">Status</th><th scope="col" class="text-right">Aksi</th></tr></thead>
-                    <tbody>
-                        @foreach($articles as $article)
-                            <tr>
-                                <td>
-                                    <div class="flex min-w-0 items-center gap-3">
-                                        @if($article->cover_image)
-                                            <img src="{{ asset('storage/'.$article->cover_image) }}" alt="" loading="lazy" class="h-11 w-11 shrink-0 rounded-lg object-cover">
-                                        @else
-                                            <span class="ui-monogram" aria-hidden="true">▤</span>
-                                        @endif
-                                        <div class="min-w-0">
-                                            <p class="break-words font-bold text-slate-900">{{ $article->title }}</p>
-                                            <p class="mt-0.5 text-xs text-slate-600">{{ $article->category ?: 'Tanpa kategori' }} · {{ $article->published_at?->translatedFormat('j M Y') ?: 'Belum diterbitkan' }}</p>
-                                            @if($selectedWebsite?->hasLocalPreview() && $article->status === 'published' && !$article->published_at?->isFuture())
-                                                <a href="{{ route('sites.preview', ['site' => $selectedWebsite->slug, 'type' => 'artikel', 'slug' => $article->slug]) }}" class="ui-link mt-1">Lihat pratinjau <span aria-hidden="true">↗</span></a>
-                                            @endif
-                                        </div>
-                                    </div>
-                                </td>
-                                @unless($selectedWebsite)
-                                    <td data-label="Website" class="text-slate-700"><span>{{ $article->websites->pluck('name')->join(', ') ?: '—' }}</span></td>
-                                @endunless
-                                <td data-label="Status">
-                                    <span class="ui-pill {{ $article->status === 'published' ? 'ui-pill-active' : 'ui-pill-draft' }}"><span class="ui-dot" aria-hidden="true"></span>{{ $article->status === 'published' ? 'Publikasi' : 'Draft' }}</span>
-                                </td>
-                                <td data-label="Aksi" class="text-right">@include('partials.content-actions', ['item' => $article, 'resource' => 'articles', 'parameter' => 'article', 'label' => 'artikel'])</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-            @if($articles->hasPages())<div class="border-t border-slate-100 px-5 py-4">{{ $articles->links() }}</div>@endif
+            <ul class="ui-article-gallery" role="list">
+                @foreach($articles as $article)
+                    <li class="ui-article-card">
+                        <x-content-photo :path="$article->cover_image" placeholder="▤" class="ui-article-card-cover" />
+                        <div class="flex-1 space-y-2 px-4 pb-3 pt-4">
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+                                <span class="ui-pill {{ $article->status === 'published' ? 'ui-pill-active' : 'ui-pill-draft' }}"><span class="ui-dot" aria-hidden="true"></span>{{ $article->status === 'published' ? 'Publikasi' : 'Draft' }}</span>
+                                @if($article->category)<span>{{ $article->category }}</span>@endif
+                                @if($article->published_at)
+                                    <time datetime="{{ $article->published_at->toDateString() }}">{{ $article->published_at->translatedFormat('j M Y') }}</time>
+                                @endif
+                            </div>
+                            <h2 class="break-words text-lg font-extrabold leading-snug text-slate-950">{{ $article->title }}</h2>
+                            @unless($selectedWebsite)
+                                <p class="break-words text-xs text-slate-600">{{ $article->websites->pluck('name')->join(', ') ?: '—' }}</p>
+                            @endunless
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-sky-100 px-4 py-2.5">
+                            @if($selectedWebsite?->hasLocalPreview() && $article->status === 'published' && !$article->published_at?->isFuture())
+                                <a href="{{ route('sites.preview', ['site' => $selectedWebsite->slug, 'type' => 'artikel', 'slug' => $article->slug]) }}" class="ui-link">Lihat pratinjau <span aria-hidden="true">↗</span></a>
+                            @endif
+                            @include('partials.content-actions', ['item' => $article, 'resource' => 'articles', 'parameter' => 'article', 'label' => 'artikel'])
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+            {{ $articles->onEachSide(1)->links('partials.content-pagination') }}
         @endif
     </section>
 @endsection

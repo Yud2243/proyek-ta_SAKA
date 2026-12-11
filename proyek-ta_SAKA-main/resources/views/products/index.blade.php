@@ -2,11 +2,15 @@
 
 @section('title', 'Katalog produk')
 
+@push('page-scripts')
+    @vite('resources/js/content-photos.jsx')
+@endpush
+
 @section('content')
     @php($websiteParams = $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
     @include('partials.content-toolbar', ['resource' => 'products', 'addLabel' => 'Tambah produk', 'canCreate' => $canCreateProduct])
 
-    <section class="ui-panel" aria-label="Daftar produk">
+    <section class="ui-panel ui-list-panel" aria-label="Daftar produk">
         @if($products->isEmpty())
             <div class="px-5 py-12 text-center">
                 <p class="text-base font-extrabold text-slate-900">Belum ada produk</p>
@@ -20,12 +24,8 @@
                         @foreach($products as $product)
                             <tr>
                                 <td>
-                                    <div class="flex min-w-0 items-center gap-3">
-                                        @if($product->cover_image)
-                                            <img src="{{ asset('storage/'.$product->cover_image) }}" alt="" loading="lazy" class="h-11 w-11 shrink-0 rounded-lg object-cover">
-                                        @else
-                                            <span class="ui-monogram" aria-hidden="true">◫</span>
-                                        @endif
+                                    <div class="ui-content-photo-row">
+                                        <x-content-photo :path="$product->cover_image" placeholder="◫" class="ui-content-photo-list" />
                                         <div class="min-w-0">
                                             <p class="break-words font-bold text-slate-900">{{ $product->name }}</p>
                                             <p class="mt-0.5 text-xs text-slate-600">{{ $product->category ?: 'Tanpa kategori' }} @if($product->sku) · {{ $product->sku }} @endif</p>
@@ -50,7 +50,7 @@
                     </tbody>
                 </table>
             </div>
-            @if($products->hasPages())<div class="border-t border-slate-100 px-5 py-4">{{ $products->links() }}</div>@endif
+            {{ $products->onEachSide(1)->links('partials.content-pagination') }}
         @endif
     </section>
 @endsection

@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { renderArticleLinks } = require('./saka-article-links.cjs');
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -31,7 +32,9 @@ function renderItem(root, site, type, slug, item) {
   const url = `/${folder}/${slug}`;
   const canonical = `https://${site.domain}${url}`;
   const card = `<article class="saka-card">${image}<h3><a href="${url}">${escape(title)}</a></h3><p>${escape(summary)}</p>${price}</article>`;
-  const page = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(item.meta_title || title)} | ${escape(site.name)}</title><meta name="description" content="${escape(item.meta_description || summary || title)}"><link rel="canonical" href="${canonical}"><link rel="stylesheet" href="${escape(site.stylesheet)}"><style>${styles}</style></head><body><main class="saka-content"><nav aria-label="Navigasi"><a href="/">Beranda</a> · <a href="/${site.products}">Katalog</a> · <a href="/blog">Blog</a></nav><h1>${escape(title)}</h1>${image}${price}<div class="saka-body">${escape(product ? item.description : item.content)}</div></main></body></html>`;
+  const { body, related } = product ? { body: escape(item.description), related: '' }
+    : renderArticleLinks(item.content, item.internal_links, site.domain, escape);
+  const page = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(item.meta_title || title)} | ${escape(site.name)}</title><meta name="description" content="${escape(item.meta_description || summary || title)}"><link rel="canonical" href="${canonical}"><link rel="stylesheet" href="${escape(site.stylesheet)}"><style>${styles}</style></head><body><main class="saka-content"><nav aria-label="Navigasi"><a href="/">Beranda</a> · <a href="/${site.products}">Katalog</a> · <a href="/blog">Blog</a></nav><h1>${escape(title)}</h1>${image}${price}<div class="saka-body">${body}</div>${related}</main></body></html>`;
   return { relative, canonical, card, page };
 }
 
@@ -41,6 +44,9 @@ function build(root, site, output = path.join(root, 'saka-dist'), manifest = JSO
   if (manifest.version !== 1 || ![manifest.products, manifest.articles].every(value => value && typeof value === 'object' && !Array.isArray(value))) throw new Error('Invalid content manifest');
   const products = Object.entries(manifest.products).map(([slug, item]) => renderItem(root, site, 'products', slug, item));
   const articles = Object.entries(manifest.articles).map(([slug, item]) => renderItem(root, site, 'articles', slug, item));
+  const articleEdits = manifest.articleEdits ?? {};
+  if (typeof articleEdits !== 'object' || Array.isArray(articleEdits)) throw new Error('Invalid article edits');
+  const legacyArticles = Object.entries(articleEdits);
 
   function copy(from, to) {
     fs.mkdirSync(to, { recursive: true });
@@ -54,6 +60,21 @@ function build(root, site, output = path.join(root, 'saka-dist'), manifest = JSO
   }
   if (fs.existsSync(output)) throw new Error('Build output already exists');
   copy(root, output);
+  if (legacyArticles.length) {
+    if (site.domain !== 'goodiebag.web.id') throw new Error('Article edits are unsupported for this site');
+    const { editArticle, editArticleCards } = require('./saka-legacy-article.cjs');
+    for (const [slug, edit] of legacyArticles) {
+      if (!slugPattern.test(slug) || ['index', 'blog'].includes(slug) || !edit || Array.isArray(edit)
+        || typeof edit !== 'object' || !Object.entries(edit).every(([key, value]) => ['title', 'excerpt', 'content', 'meta_title', 'meta_description', 'image'].includes(key) && typeof value === 'string')) throw new Error(`Invalid edit for ${slug}`);
+      if (edit.image && (!assetPattern.test(edit.image) || !fs.statSync(path.join(root, edit.image.slice(1)), { throwIfNoEntry: false })?.isFile())) throw new Error(`Invalid cover image: ${slug}`);
+      const file = path.join(output, 'blog', `${slug}.html`);
+      fs.writeFileSync(file, editArticle(fs.readFileSync(file, 'utf8'), edit, site.domain, escape));
+    }
+    for (const listing of ['index.html', site.blog]) {
+      const file = path.join(output, listing);
+      fs.writeFileSync(file, editArticleCards(fs.readFileSync(file, 'utf8'), articleEdits, escape));
+    }
+  }
   const section = (title, list) => list.length ? `<section class="saka-content"><h2>${title}</h2><div class="saka-grid">${list.map(item => item.card).join('')}</div></section>` : '';
   const catalog = section('Produk Terbaru', products);
   const blog = section('Artikel Terbaru', articles);

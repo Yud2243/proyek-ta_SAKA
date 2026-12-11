@@ -5,9 +5,12 @@
 @section('content')
     @php($selectedWebsiteIds = old('website_ids', $user->exists ? $user->websites->pluck('id')->all() : []))
     @php($selectedPermissions = old('permissions', $permissionsByWebsite))
-    <a href="{{ route('users.index') }}" class="ui-link mb-5"><span aria-hidden="true">←</span> Daftar pengguna</a>
     <form method="POST" action="{{ $user->exists ? route('users.update', $user) : route('users.store') }}" class="ui-form-grid max-w-5xl">
         @csrf @if($user->exists) @method('PUT') @endif
+        <div class="ui-user-form-actions" role="group" aria-label="Tindakan formulir pengguna">
+            <a href="{{ route('users.index') }}" class="btn-secondary">Batal</a>
+            <button class="btn-primary" type="submit">{{ $user->exists ? 'Simpan perubahan' : 'Simpan dan selesai' }}</button>
+        </div>
         <section class="ui-panel ui-form-card">
             <div>
                 <label class="form-label" for="name">Nama</label>
@@ -44,7 +47,7 @@
                         <fieldset class="rounded-xl border border-slate-200 p-3">
                             <legend class="px-1 text-sm font-semibold text-slate-800">{{ $website->name }}</legend>
                             <label class="flex cursor-pointer items-start gap-2 rounded-lg p-2 hover:bg-slate-50">
-                                <input class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" type="checkbox" name="website_ids[]" value="{{ $website->id }}" @checked(in_array($website->id, $selectedWebsiteIds))>
+                                <input class="mt-0.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500" type="checkbox" name="website_ids[]" value="{{ $website->id }}" @checked(in_array($website->id, $selectedWebsiteIds))>
                                 <span>
                                     <span class="block text-sm font-medium text-slate-700">Berikan akses ke website</span>
                                     <span class="block text-xs text-slate-500">{{ $website->domain }}</span>
@@ -53,7 +56,7 @@
                             <div class="mt-2 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2">
                                 @foreach($permissionOptions as $permission => $label)
                                     <label class="flex cursor-pointer items-start gap-2 rounded-md p-1.5 text-sm text-slate-700 hover:bg-slate-50">
-                                        <input class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" type="checkbox" name="permissions[{{ $website->id }}][]" value="{{ $permission }}" @checked(in_array($permission, $selectedPermissions[$website->id] ?? [], true))>
+                                        <input class="mt-0.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500" type="checkbox" name="permissions[{{ $website->id }}][]" value="{{ $permission }}" @checked(in_array($permission, $selectedPermissions[$website->id] ?? [], true))>
                                         <span>{{ $label }}</span>
                                     </label>
                                 @endforeach
@@ -64,7 +67,6 @@
                     @endforelse
                 </div>
             </section>
-            <button class="btn-primary w-full" type="submit">{{ $user->exists ? 'Simpan perubahan' : 'Simpan pengguna' }}</button>
         </aside>
     </form>
 @endsection

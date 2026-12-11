@@ -180,7 +180,7 @@ class ProductController extends Controller
         return redirect()->route('products.index', $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
             ->with('success', $commit
                 ? 'Produk diperbarui di SAKA dan dikirim ke GitHub. Perubahan website menunggu deployment dan belum diverifikasi.'
-                : 'Produk berhasil diperbarui di SAKA. Website online tidak berubah.');
+                : 'Produk disimpan di SAKA. Tidak ada perubahan publik yang dikirim.');
     }
 
     public function destroy(Request $request, Product $product, SouvenirProductDeletion $onlineDeletion, SouvenirContentCreate $onlineCreate)

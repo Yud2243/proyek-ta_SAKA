@@ -11,6 +11,7 @@
     <meta name="robots" content="noindex,nofollow">
     <title>{{ $heading }} · {{ $site->name }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite('resources/js/content-photos.jsx')
     <style>
         body { background: #faf5ee; color: #2b1d18; }
         .preview-width { width: min(72rem, calc(100% - 2rem)); margin-inline: auto; }
@@ -65,9 +66,14 @@
 
         @if($item)
             <article class="preview-detail">
-                @if($item->cover_image)<img src="{{ asset('storage/'.$item->cover_image) }}" alt="{{ $heading }}">@endif
-                @php($description = $showArticles ? $item->content : $item->description)
-                @if($description)<div class="preview-copy">{{ $description }}</div>@endif
+                @if($item->cover_image)
+                    <x-content-photo :path="$item->cover_image" :alt="$heading" class="ui-content-photo-full" loading="eager" />
+                @endif
+                @if($showArticles)
+                    @include('articles.preview-body', ['article' => $item])
+                @elseif($item->description)
+                    <div class="preview-copy">{{ $item->description }}</div>
+                @endif
             </article>
         @elseif($items->isEmpty())
             <p class="preview-muted">Belum ada {{ $showArticles ? 'artikel' : 'produk' }} yang dipublikasikan untuk website ini.</p>
@@ -76,7 +82,7 @@
                 @foreach($items as $entry)
                     @php($label = $showArticles ? $entry->title : $entry->name)
                     <article class="preview-card">
-                        @if($entry->cover_image)<img src="{{ asset('storage/'.$entry->cover_image) }}" alt="" loading="lazy">@endif
+                        @if($entry->cover_image)<x-content-photo :path="$entry->cover_image" class="overflow-hidden" />@endif
                         <div class="preview-card-body">
                             @if($entry->category)<p class="preview-muted">{{ $entry->category }}</p>@endif
                             <h2><a class="preview-href" href="{{ route('sites.preview', $siteRoute + ['type' => $type, 'slug' => $entry->slug]) }}">{{ $label }}</a></h2>

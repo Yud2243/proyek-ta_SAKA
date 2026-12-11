@@ -12,7 +12,7 @@
     @endphp
     <div class="inline-flex items-center gap-2 whitespace-nowrap">
         @if($canEdit)
-            <a href="{{ route($resource.'.edit', $parameters) }}" class="rounded-lg bg-indigo-50 px-3 py-2 text-sm font-bold text-indigo-800 hover:bg-indigo-100">Edit</a>
+            <a href="{{ route($resource.'.edit', $parameters) }}" class="rounded-lg bg-sky-50 px-3 py-2 text-sm font-bold text-sky-800 hover:bg-sky-100">Edit</a>
         @endif
         @if($canDelete)
             <form method="POST" action="{{ route($resource.'.destroy', $parameters) }}">

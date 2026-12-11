@@ -15,6 +15,7 @@ return [
         'owner' => 'Devaliana04', 'repository' => 'goodebag-custom', 'branch' => 'main',
         'name' => 'Goodie Bag', 'products' => 'produk', 'catalog' => 'produk/index.html', 'blog' => 'blog/index.html',
         'stylesheet' => '/assets/css/style.css',
+        'legacy_article_edits' => true,
     ],
     'souvenirwisuda.web.id' => [
         'owner' => 'napis115', 'repository' => 'souvenir-wisudaa', 'branch' => 'master',

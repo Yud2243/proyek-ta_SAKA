@@ -24,14 +24,14 @@
         </div>
         <input type="hidden" name="is_active" value="0">
         <label class="flex w-fit items-center gap-2 text-sm font-semibold text-slate-700">
-            <input class="h-4 w-4 accent-indigo-700" type="checkbox" name="is_active" value="1" @checked(old('is_active', $website->exists ? $website->is_active : true))> Website aktif
+            <input class="h-4 w-4 accent-sky-700" type="checkbox" name="is_active" value="1" @checked(old('is_active', $website->exists ? $website->is_active : true))> Website aktif
         </label>
         <details class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" @if($website->repository || old('repository_enabled')) open @endif>
             <summary class="ui-disclosure">Repository GitHub dan mapping katalog</summary>
             <div class="mt-4 space-y-4">
                 <input type="hidden" name="repository_enabled" value="0">
                 <label class="flex w-fit items-start gap-2 text-sm font-semibold text-slate-700">
-                    <input class="mt-0.5 h-4 w-4 accent-indigo-700" type="checkbox" name="repository_enabled" value="1" @checked($repositoryEnabled)>
+                    <input class="mt-0.5 h-4 w-4 accent-sky-700" type="checkbox" name="repository_enabled" value="1" @checked($repositoryEnabled)>
                     Simpan konfigurasi repository GitHub
                 </label>
                 <p class="text-xs leading-5 text-slate-500">Token GitHub tetap disimpan di environment server dan tidak dimasukkan di sini. Jika konfigurasi sudah ada, menonaktifkan centang ini tidak menghapus konfigurasi tersimpan.</p>

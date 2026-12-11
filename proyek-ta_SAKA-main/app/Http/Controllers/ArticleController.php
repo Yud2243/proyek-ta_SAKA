@@ -6,12 +6,15 @@ use App\Http\Controllers\Concerns\RecordsActivity;
 use App\Http\Controllers\Concerns\StoresCoverImages;
 use App\Http\Controllers\Concerns\UsesWebsiteContext;
 use App\Models\Article;
+use App\Support\ArticleInternalLinks;
+use App\Support\ArticleLayout;
 use App\Support\SouvenirContentCreate;
 use App\Support\SouvenirArticleEdit;
 use App\Support\SouvenirProductDeletion;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -55,6 +58,26 @@ class ArticleController extends Controller
         return view('articles.form', ['article' => new Article, 'websites' => $websites, 'selectedWebsite' => $selectedWebsite]);
     }
 
+    public function internalLinks(Request $request, ArticleInternalLinks $linker)
+    {
+        $data = $request->validate([
+            'website_id' => ['required', 'integer'],
+            'article_id' => ['nullable', 'integer'],
+            'title' => ['nullable', 'string', 'max:180'],
+            'paragraphs' => ['required', 'array'],
+            'paragraphs.*' => ['nullable', 'string', 'max:200000'],
+        ]);
+        $website = $this->availableWebsites()->find($data['website_id']);
+        $user = $request->user();
+        abort_unless($website && ($user->hasWebsitePermission($website, 'create_article')
+            || $user->hasWebsitePermission($website, 'update_article')), 403);
+
+        $paragraphs = array_values(array_map(fn ($text) => (string) $text, $data['paragraphs']));
+        $links = $linker->suggest($website, $user, $data['title'] ?? '', $paragraphs, isset($data['article_id']) ? (int) $data['article_id'] : null);
+
+        return response()->json(ArticleInternalLinks::preview($paragraphs, $links));
+    }
+
     public function store(Request $request, SouvenirContentCreate $onlineCreate)
     {
         $selectedWebsite = $this->selectedWebsite($request, $this->availableWebsites());
@@ -62,26 +85,28 @@ class ArticleController extends Controller
             $request->merge(['website_ids' => [$selectedWebsite->id]]);
         }
 
-        [$data, $websiteIds] = $this->data($request);
+        [$data, $websiteIds, $layout] = $this->data($request);
         $this->ensureWebsiteAccess($websiteIds);
         $this->authorizeWebsitePermission('create_article', $websiteIds);
         $this->authorizeImagePermission($request, $websiteIds);
         if ($data['status'] === 'published') {
             $this->authorizeWebsitePermission('publish_article', $websiteIds);
         }
+        $layout = $this->withInternalLinks($request, $layout, $websiteIds, $data['title']);
+        $publication = $data + (isset($layout['links']) ? ['internal_links' => $layout['links']] : []);
         $commit = null;
         $target = $data['status'] === 'published' ? SouvenirContentCreate::target($websiteIds) : null;
         if ($target) {
             if (count($websiteIds) !== 1) return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
             try {
-                $commit = $onlineCreate->publish('articles', $data, $target, $request->file('cover_image'));
+                $commit = $onlineCreate->publish('articles', $publication, $target, $request->file('cover_image'));
                 $data['source_url'] = SouvenirContentCreate::sourceUrl($target, 'articles', $data['slug']);
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_create' => $error->getMessage()]);
             }
         }
         $data += $this->coverAttributes($request, 'articles');
-        DB::transaction(function () use ($data, $websiteIds) {
+        $this->saveWithLayout($data, $layout, function (array $data) use ($websiteIds) {
             $article = Article::create($data);
             $article->websites()->sync($websiteIds);
             $this->recordActivity('create', $article, "Menambahkan artikel {$article->title}.");
@@ -110,7 +135,7 @@ class ArticleController extends Controller
             $request->merge(['website_ids' => $article->websites->modelKeys()]);
         }
 
-        [$data, $websiteIds] = $this->data($request, $article);
+        [$data, $websiteIds, $layout] = $this->data($request, $article);
         $this->ensureWebsiteAccess($websiteIds);
         $this->authorizeWebsitePermission('update_article', $article->websites->modelKeys());
         $this->authorizeWebsitePermission('update_article', $websiteIds);
@@ -118,13 +143,15 @@ class ArticleController extends Controller
         if (($data['status'] ?? $article->status) === 'published') {
             $this->authorizeWebsitePermission('publish_article', $websiteIds);
         }
+        $layout = $this->withInternalLinks($request, $layout, $websiteIds, $data['title'], $article->id);
+        $publication = $data + (isset($layout['links']) ? ['internal_links' => $layout['links']] : []);
         $commit = null;
         $souvenir = $article->websites->firstWhere('domain', 'souvenirpernikahan.web.id');
         if ($souvenir && $article->source_url && $article->status === 'published') {
             if ($article->websites->count() !== 1 || count($websiteIds) !== 1 || (int) $websiteIds[0] !== $souvenir->id) return back()->withInput()->withErrors(['website_ids' => 'Artikel terhubung ke beberapa website; sinkronisasi dibatalkan.']);
             $this->authorizeWebsitePermission('publish_article', [$souvenir->id]);
             try {
-                $commit = $onlineEdit->publish($article, $souvenir, $data, $request->file('cover_image'));
+                $commit = $onlineEdit->publish($article, $souvenir, $publication, $request->file('cover_image'));
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
@@ -135,7 +162,7 @@ class ArticleController extends Controller
                     return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
                 }
                 try {
-                    $commit = $onlineCreate->publish('articles', $data, $target, $this->coverForPublication($request, $article->cover_image));
+                    $commit = $onlineCreate->publish('articles', $publication, $target, $this->coverForPublication($request, $article->cover_image));
                     $data['source_url'] = SouvenirContentCreate::sourceUrl($target, 'articles', $data['slug']);
                 } catch (DomainException $error) {
                     return back()->withInput()->withErrors(['online_create' => $error->getMessage()]);
@@ -143,13 +170,13 @@ class ArticleController extends Controller
             }
         } elseif ($article->source_url && ! $souvenir) {
             try {
-                $commit = $onlineCreate->changeManaged($article, $request->user(), $data, $request->file('cover_image'), $websiteIds);
+                $commit = $onlineCreate->changeManaged($article, $request->user(), $publication, $request->file('cover_image'), $websiteIds);
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
         }
         $data += $this->coverAttributes($request, 'articles');
-        DB::transaction(function () use ($article, $data, $websiteIds, $selectedWebsite) {
+        $this->saveWithLayout($data, $layout, function (array $data) use ($article, $websiteIds, $selectedWebsite) {
             $article->update($data);
             if (! $selectedWebsite) {
                 $article->websites()->sync($websiteIds);
@@ -218,8 +245,47 @@ class ArticleController extends Controller
         $data = collect($validated)->except(['website_ids', 'cover_image'])->all();
         $data['slug'] = $this->uniqueSlug($validated['slug'] ?? $article?->slug ?? $validated['title'], $article?->id);
         $data['published_at'] = $data['status'] === 'published' ? ($data['published_at'] ?? $article?->published_at ?? now()) : null;
+        $layout = ArticleLayout::fromRequest($request, $data['content'], $article);
+        if ($layout !== null) {
+            $data['content'] = ArticleLayout::plainText($layout);
+        }
 
-        return [$data, $validated['website_ids']];
+        return [$data, $validated['website_ids'], $layout];
+    }
+
+    private function saveWithLayout(array $data, ?array $layout, \Closure $save): void
+    {
+        $newPaths = [];
+        try {
+            DB::transaction(function () use ($data, $layout, $save, &$newPaths) {
+                if ($layout !== null) {
+                    $data['body_layout'] = ArticleLayout::storePhotos($layout, $newPaths);
+                }
+                $save($data);
+            });
+        } catch (\Throwable $error) {
+            if ($newPaths) {
+                Storage::disk('public')->delete($newPaths);
+            }
+            throw $error;
+        }
+    }
+
+    private function withInternalLinks(Request $request, ?array $layout, array $websiteIds, string $title, ?int $articleId = null): ?array
+    {
+        if ($layout === null || ! $request->has('auto_internal_links')) {
+            return $layout;
+        }
+
+        $layout['auto_links'] = $request->boolean('auto_internal_links');
+        $layout['links'] = [];
+        $site = $layout['auto_links'] && count($websiteIds) === 1
+            ? $this->availableWebsites()->find($websiteIds[0]) : null;
+        if ($site) {
+            $layout['links'] = app(ArticleInternalLinks::class)->suggest($site, $request->user(), $title, ArticleInternalLinks::paragraphs($layout), $articleId);
+        }
+
+        return $layout;
     }
 
     private function ensureWebsiteAccess(array $websiteIds): void
@@ -231,7 +297,7 @@ class ArticleController extends Controller
 
     private function authorizeImagePermission(Request $request, array $websiteIds): void
     {
-        if ($request->hasFile('cover_image')) {
+        if ($request->hasFile('cover_image') || $request->file('article_blocks')) {
             $this->authorizeWebsitePermission('upload_article_image', $websiteIds);
         }
     }

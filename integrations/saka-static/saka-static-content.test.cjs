@@ -34,3 +34,25 @@ for (const [directory, domain, name, products, catalog, blog, stylesheet = '/ass
     assert.match(html('sitemap.xml'), /\/blog\/saka-artikel-uji/);
   });
 }
+
+test('edits an imported Goodie Bag article and its blog card', t => {
+  const root = path.resolve(__dirname, '..', 'goodebag-custom');
+  const site = JSON.parse(fs.readFileSync(path.join(root, 'saka-static-site.json'), 'utf8'));
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'saka-static-'));
+  t.after(() => {
+    if (path.dirname(staging) === os.tmpdir() && /^saka-static-[a-z0-9]+$/i.test(path.basename(staging))) fs.rmSync(staging, { recursive: true, force: true });
+  });
+  const slug = 'goodie-bag-ultah';
+  const detail = `blog/${slug}.html`;
+  const title = 'Judul Goodie Bag & Variasi';
+  const output = path.join(staging, 'dist');
+  build(root, site, output, {
+    version: 1, products: {}, articles: {}, articleEdits: { [slug]: { title } },
+  });
+  const page = fs.readFileSync(path.join(output, detail), 'utf8');
+  const listing = fs.readFileSync(path.join(output, site.blog), 'utf8');
+  const source = fs.readFileSync(path.join(root, detail), 'utf8');
+  assert.match(page, /<h1[^>]*>Judul Goodie Bag &amp; Variasi<\/h1>/);
+  assert.match(listing, /href="\/blog\/goodie-bag-ultah"[^>]*>Judul Goodie Bag &amp; Variasi<\/a>/);
+  assert.equal(page.split('<div class="article-content mt-4">')[1], source.split('<div class="article-content mt-4">')[1]);
+});

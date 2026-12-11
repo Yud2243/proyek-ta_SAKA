@@ -6,6 +6,7 @@ use App\Models\Website;
 use App\Models\Article;
 use App\Models\Product;
 use App\Models\User;
+use App\Models\WebsiteRepository;
 use DomainException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
@@ -37,33 +38,50 @@ class SouvenirContentCreate
         return 'https://'.$website->domain.'/'.$folder.'/'.$slug;
     }
 
-    /** Update or remove items created by SAKA on a site with the static content adapter. */
+    /** Update or remove content supported by a site's static content adapter. */
     public function changeManaged(Product|Article $content, User $actor, ?array $changes, ?UploadedFile $image, array $websiteIds = []): ?string
     {
-        $host = parse_url((string) $content->source_url, PHP_URL_HOST);
-        $site = $content->websites->firstWhere('domain', $host);
+        $url = parse_url((string) $content->source_url) ?: [];
+        $host = strtolower($url['host'] ?? '');
+        $site = $content->websites->firstWhere('domain', preg_replace('/^www\./', '', $host));
         $profile = $site ? (config('saka-static-sites', [])[$site->domain] ?? null) : null;
         $repo = $profile ? $site->repository : null;
         if (! $content->source_url || ! $repo || strcasecmp($repo->owner, $profile['owner']) !== 0
             || strcasecmp($repo->repository, $profile['repository']) !== 0 || $repo->branch !== $profile['branch']) {
+            if ($profile && $content instanceof Product && $changes !== null) {
+                throw new DomainException('Repo tujuan produk ini belum dikonfigurasi sesuai website sumber.');
+            }
             return null;
         }
 
         $type = $content instanceof Product ? 'products' : 'articles';
         $slug = $content->slug;
-        if (! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug) || $content->source_url !== self::sourceUrl($site, $type, $slug)) {
+        $managedUrl = preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug) && $content->source_url === self::sourceUrl($site, $type, $slug);
+        $legacySlug = null;
+        if ($changes !== null && ($type === 'products' || ($profile['legacy_article_edits'] ?? false))) {
+            $directory = $type === 'products' ? $profile['products'] : 'blog';
+            $pattern = '~^/'.preg_quote($directory, '~').'/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\.html)?/?$~D';
+            if (($url['scheme'] ?? null) === 'https' && ! array_intersect(['user', 'pass', 'port', 'query', 'fragment'], array_keys($url))
+                && preg_match($pattern, $url['path'] ?? '', $parts) && ! in_array($parts[1], ['index', 'blog', 'produk', 'paket'], true)) {
+                $legacySlug = $parts[1];
+            } elseif ($type === 'products') {
+                throw new DomainException('Alamat sumber produk tidak sesuai dengan katalog website.');
+            }
+        }
+        if (! $managedUrl && $legacySlug === null) {
             return null;
         }
 
         $file = $this->github->readFile($repo, 'saka-created-content.json');
-        if (! $file) {
-            return null;
+        if (! $file && $legacySlug !== null && $type === 'articles') {
+            throw new DomainException('Sambungan edit artikel belum dipasang di website.');
         }
-        $manifest = json_decode($file['content'], true);
-        if (($manifest['version'] ?? null) !== 1 || ! is_array($manifest['products'] ?? null) || ! is_array($manifest['articles'] ?? null)) {
+        $manifest = $file ? json_decode($file['content'], true) : null;
+        if ($file && (($manifest['version'] ?? null) !== 1 || ! is_array($manifest['products'] ?? null) || ! is_array($manifest['articles'] ?? null))) {
             throw new DomainException('Format data konten GitHub tidak valid.');
         }
-        if (! isset($manifest[$type][$slug])) {
+        $managed = $managedUrl && isset($manifest[$type][$slug]);
+        if (! $managed && $legacySlug === null) {
             return null;
         }
         abort_unless($actor->hasWebsitePermission($site, $type === 'products' ? 'publish_catalog' : 'publish_article'), 403);
@@ -72,6 +90,16 @@ class SouvenirContentCreate
         }
         if (! $this->github->tokenFor($repo)) {
             throw new DomainException('Isi token GitHub website ini untuk mengubah konten online.');
+        }
+
+        if (! $managed) {
+            if (array_map('intval', $websiteIds) !== [$site->id] || $changes['slug'] !== $slug || $changes['status'] !== 'published') {
+                throw new DomainException('Konten online harus tetap di website, URL, dan status publikasi yang sama saat diedit.');
+            }
+            if ($content instanceof Product) {
+                return $this->editImportedProduct($content, $site, $repo, $profile['products'].'/'.$legacySlug.'.html', $changes, $image);
+            }
+            return $this->editLegacyArticle($content, $legacySlug, $changes, $image, $repo, $manifest, $file['sha']);
         }
 
         if ($changes === null) {
@@ -90,6 +118,13 @@ class SouvenirContentCreate
                 if (array_key_exists($field, $changes)) {
                     $item[$field] = (string) $changes[$field];
                 }
+            }
+            if ($type === 'articles' && array_key_exists('internal_links', $changes)) {
+                if ($changes['internal_links'] && empty($item['internal_links']) && ! $this->github->readFile($repo, 'scripts/saka-article-links.cjs')) {
+                    throw new DomainException('Internal link belum aktif di website ini. Simpan artikel sebagai draft untuk sementara.');
+                }
+                if ($changes['internal_links']) $item['internal_links'] = $changes['internal_links'];
+                else unset($item['internal_links']);
             }
             if (mb_strlen($item['content'] ?? $item['description'] ?? '') > ($type === 'products' ? 10000 : 200000)) {
                 throw new DomainException('Teks konten terlalu panjang untuk website.');
@@ -113,6 +148,72 @@ class SouvenirContentCreate
         }
 
         return $this->writeManifest($repo, $manifest, $file['sha'], 'Update managed content from SAKA Hub');
+    }
+
+    private function editImportedProduct(Product $product, Website $site, WebsiteRepository $repo, string $path, array $changes, ?UploadedFile $image): ?string
+    {
+        $edit = [];
+        foreach (['name', 'description'] as $field) {
+            if (array_key_exists($field, $changes) && (string) $changes[$field] !== (string) $product->{$field}) {
+                $edit[$field] = (string) $changes[$field];
+            }
+        }
+        if (mb_strlen($edit['description'] ?? '') > 10000) {
+            throw new DomainException('Deskripsi maksimal 10.000 karakter untuk website.');
+        }
+        if (isset($changes['public_price'])) {
+            $edit['public_price'] = (float) $changes['public_price'];
+            $edit['public_price_max'] = isset($changes['public_price_max']) ? (float) $changes['public_price_max'] : null;
+        } elseif (isset($changes['public_price_max']) || (array_key_exists('public_price', $changes) && $product->public_price !== null)) {
+            throw new DomainException('Isi harga publik untuk menyimpan perubahan harga di website ini.');
+        }
+        if (! $edit && ! $image) {
+            return null;
+        }
+
+        $page = $this->github->readFile($repo, $path);
+        if (! $page) {
+            throw new DomainException('Halaman produk asli tidak ditemukan di GitHub.');
+        }
+        $editor = new ImportedProductPage;
+        $updated = $editor->update($page['content'], $site->domain, $edit);
+        if ($image) {
+            $updated = $editor->update($updated, $site->domain, ['image' => $this->uploadImage($repo, $image)]);
+        }
+        if ($updated === $page['content']) {
+            return null;
+        }
+
+        return $this->github->writeFile($repo, $path, $updated, $page['sha'], 'Update existing product from SAKA Hub')['commit_sha'];
+    }
+
+    private function editLegacyArticle(Article $article, string $slug, array $changes, ?UploadedFile $image, \App\Models\WebsiteRepository $repo, array $manifest, string $sha): ?string
+    {
+        if (\Illuminate\Support\Carbon::parse($changes['published_at'])->isFuture()) {
+            throw new DomainException('Publikasi terjadwal belum didukung.');
+        }
+        $edit = [];
+        foreach (['title', 'excerpt', 'content', 'meta_title', 'meta_description'] as $field) {
+            if (array_key_exists($field, $changes) && (string) $changes[$field] !== (string) $article->{$field}) {
+                $edit[$field] = (string) $changes[$field];
+            }
+        }
+        if (! $edit && ! $image) return null;
+        if (isset($edit['content']) && mb_strlen($edit['content']) > 200000) throw new DomainException('Isi artikel maksimal 200.000 karakter untuk website.');
+        $page = $this->github->readFile($repo, 'blog/'.$slug.'.html');
+        if (! $page) throw new DomainException('Halaman artikel asli tidak ditemukan di GitHub.');
+        if (! $this->github->readFile($repo, 'scripts/saka-legacy-article.cjs')) {
+            throw new DomainException('Sambungan edit artikel lama belum dipasang di website.');
+        }
+        if ($image) $edit['image'] = $this->uploadImage($repo, $image);
+        $existing = $manifest['articleEdits'] ?? [];
+        if (! is_array($existing) || (isset($existing[$slug]) && ! is_array($existing[$slug]))) {
+            throw new DomainException('Data edit artikel di GitHub tidak valid.');
+        }
+        $existing[$slug] = array_replace($existing[$slug] ?? [], $edit);
+        $manifest['articleEdits'] = (object) $existing;
+
+        return $this->writeManifest($repo, $manifest, $sha, 'Update existing article from SAKA Hub');
     }
 
     /** Request static publication; a GitHub commit does not prove deployment. */
@@ -160,6 +261,12 @@ class SouvenirContentCreate
             }
         } else {
             $item = ['title' => (string) ($data['title'] ?? ''), 'excerpt' => (string) ($data['excerpt'] ?? ''), 'content' => (string) ($data['content'] ?? '')];
+            if (! empty($data['internal_links'])) {
+                if (! str_contains($builder['content'], 'saka-article-links.cjs')) {
+                    throw new DomainException('Internal link belum aktif di website ini. Simpan artikel sebagai draft untuk sementara.');
+                }
+                $item['internal_links'] = $data['internal_links'];
+            }
             foreach (['meta_title', 'meta_description'] as $field) {
                 if (! empty($data[$field])) $item[$field] = $data[$field];
             }

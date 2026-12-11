@@ -9,8 +9,8 @@
         @include('partials.original-page', ['sourceUrl' => $product->source_url])
     </div>
     @include('partials.no-active-websites')
-    @if($product->exists && $product->source_url && $product->websites->contains('domain', 'souvenirpernikahan.web.id'))
-        <p class="mb-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">Nama, deskripsi, harga publik, dan foto produk dapat dikirim ke GitHub saat disimpan. Website berubah setelah deployment berhasil. Harga internal tidak dipublikasikan.</p>
+    @if($product->exists && $product->source_url && $product->status === 'published' && $product->websites->contains(fn ($website) => $website->domain === 'souvenirpernikahan.web.id' || isset(config('saka-static-sites', [])[$website->domain])))
+        <p class="mb-4 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">Simpan perubahan untuk mengirim nama, deskripsi, harga publik, atau foto ke GitHub. Halaman produk online diperbarui setelah deployment selesai.</p>
     @endif
 
     <form method="POST" enctype="multipart/form-data" action="{{ $product->exists ? route('products.update', ['product' => $product] + $websiteParams) : route('products.store', $websiteParams) }}" class="ui-form-grid">
@@ -21,7 +21,7 @@
             <div class="ui-panel-header"><h2 class="ui-panel-title" id="product-detail-heading">Detail produk</h2></div>
             <div class="ui-form-card">
                 <x-content-field name="name" label="Nama produk" required>
-                    <input class="form-input" id="name" name="name" value="{{ old('name', $product->name) }}" maxlength="180" required @error('name') aria-invalid="true" aria-describedby="name-error" @enderror>
+                    <input class="form-input ui-editor-title" id="name" name="name" value="{{ old('name', $product->name) }}" maxlength="180" required @error('name') aria-invalid="true" aria-describedby="name-error" @enderror>
                 </x-content-field>
                 @if($canUpdatePrice)
                     <fieldset class="space-y-4 rounded-xl border border-slate-200 p-4">
@@ -35,7 +35,7 @@
                             </x-content-field>
                         </div>
                     </fieldset>
-                    <fieldset class="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                    <fieldset class="space-y-4 rounded-xl border border-sky-200 bg-sky-50/40 p-4">
                         <legend class="px-1 text-sm font-bold text-slate-900">Harga publik website</legend>
                         <div class="grid gap-4 sm:grid-cols-2">
                             <x-content-field name="public_price" label="Harga publik (Rp)">
@@ -54,7 +54,7 @@
                     <input class="form-input" id="category" name="category" value="{{ old('category', $product->category) }}" maxlength="100">
                 </x-content-field>
                 <x-content-field name="description" label="Deskripsi">
-                    <textarea class="form-input" rows="5" id="description" name="description">{{ old('description', $product->description) }}</textarea>
+                    <textarea class="form-input ui-editor-text" rows="5" id="description" name="description">{{ old('description', $product->description) }}</textarea>
                 </x-content-field>
                 <x-content-field name="cover_image" label="Foto utama" hint="JPG, PNG, atau WebP maksimal 2 MB.">
                     <input class="form-input" type="file" id="cover_image" name="cover_image" accept="image/jpeg,image/png,image/webp" aria-describedby="cover_image-hint @error('cover_image') cover_image-error @enderror">
@@ -75,7 +75,7 @@
         </section>
 
         <aside class="min-w-0 space-y-4">
-            <section class="ui-panel ui-form-card">
+            <section class="ui-panel ui-form-card ui-editor-publish">
                 <h2 class="ui-panel-title">Publikasi</h2>
                 <x-content-field name="status" label="Status" hint="Draft hanya terlihat di dashboard.">
                     <select class="form-input" id="status" name="status" aria-describedby="status-hint @error('status') status-error @enderror">

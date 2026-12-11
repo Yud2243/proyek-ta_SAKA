@@ -86,6 +86,89 @@ class SouvenirContentCreateTest extends TestCase
         $this->assertDatabaseMissing('products', ['id' => $product->id]);
     }
 
+    public function test_editing_an_imported_goodie_bag_article_sends_the_changed_fields_to_github(): void
+    {
+        config(['services.github.site_tokens' => ['goodiebag.web.id' => 'goodiebag-test-token']]);
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']));
+        $site = Website::create(['name' => 'Goodie Bag', 'slug' => 'goodie-bag', 'domain' => 'goodiebag.web.id', 'api_key' => 'key', 'is_active' => true]);
+        $site->repository()->create(['owner' => 'Devaliana04', 'repository' => 'goodebag-custom', 'branch' => 'main', 'product_directory' => 'produk', 'article_directory' => 'blog']);
+        $article = $site->articles()->create([
+            'title' => 'Judul lama', 'slug' => 'goodiebag-artikel-lama', 'content' => 'Isi impor', 'status' => 'published',
+            'source_url' => 'https://www.goodiebag.web.id/blog/artikel-lama.html',
+        ]);
+
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) {
+            $this->assertStringContainsString('/Devaliana04/goodebag-custom/', $request->url());
+            $this->assertTrue($request->hasHeader('Authorization', 'Bearer goodiebag-test-token'));
+            if ($request->method() === 'PUT') {
+                $this->assertStringContainsString('/contents/saka-created-content.json', $request->url());
+                $this->assertSame('old-sha', $request['sha']);
+                $manifest = json_decode(base64_decode($request['content']), true);
+                $this->assertSame(['artikel-lama' => ['title' => 'Judul baru']], $manifest['articleEdits']);
+                $this->assertSame([], $manifest['articles']);
+                return Http::response(['commit' => ['sha' => 'commit']]);
+            }
+            $content = str_contains($request->url(), 'saka-created-content.json')
+                ? '{"version":1,"products":{},"articles":{}}' : 'existing source';
+            return Http::response(['type' => 'file', 'sha' => 'old-sha', 'content' => base64_encode($content)]);
+        });
+
+        $this->put(route('articles.update', $article), [
+            'title' => 'Judul baru', 'content' => 'Isi impor', 'status' => 'published', 'website_ids' => [$site->id],
+        ])->assertSessionHasNoErrors()->assertSessionHas('success', fn ($message) => str_contains($message, 'dikirim ke GitHub'));
+        $this->assertSame('Judul baru', $article->refresh()->title);
+        Http::assertSent(fn (Request $request) => $request->method() === 'PUT');
+    }
+
+    public function test_imported_product_sends_saved_public_price_to_its_original_page(): void
+    {
+        config(['services.github.site_tokens' => ['goodiebag.web.id' => 'goodiebag-test-token']]);
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']));
+        $site = Website::create(['name' => 'Goodie Bag', 'slug' => 'goodie-bag', 'domain' => 'goodiebag.web.id', 'api_key' => 'key', 'is_active' => true]);
+        $site->repository()->create(['owner' => 'Devaliana04', 'repository' => 'goodebag-custom', 'branch' => 'main', 'product_directory' => 'produk', 'article_directory' => 'blog']);
+        $product = $site->products()->create([
+            'name' => 'Nama impor', 'slug' => 'goodiebag-event-promosi', 'description' => 'Ringkasan impor', 'price' => 12345,
+            'public_price' => 60000, 'status' => 'published', 'source_url' => 'https://www.goodiebag.web.id/produk/event-promosi.html',
+        ]);
+        $original = '<html><head><script type="application/ld+json">{"@type":"Product","offers":{"@type":"AggregateOffer","lowPrice":"4500","highPrice":"25000"}}</script></head>'
+            .'<body><nav>Navigasi lama</nav><main><h1>Nama impor</h1><p>Detail produk asli</p></main></body></html>';
+        $page = $original;
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use (&$page) {
+            if (str_contains($request->url(), '/contents/saka-created-content.json')) {
+                return Http::response(['type' => 'file', 'sha' => 'manifest-sha', 'content' => base64_encode('{"version":1,"products":{},"articles":{}}')]);
+            }
+            $this->assertStringContainsString('/Devaliana04/goodebag-custom/contents/produk/event-promosi.html', $request->url());
+            $this->assertTrue($request->hasHeader('Authorization', 'Bearer goodiebag-test-token'));
+            if ($request->method() === 'PUT') {
+                $this->assertSame('original-sha', $request['sha']);
+                $this->assertSame('main', $request['branch']);
+                $page = base64_decode($request['content']);
+
+                return Http::response(['commit' => ['sha' => 'commit']]);
+            }
+
+            return Http::response(['type' => 'file', 'sha' => 'original-sha', 'content' => base64_encode($page)]);
+        });
+
+        $form = [
+            'name' => 'Nama impor', 'description' => 'Ringkasan impor', 'price' => 12345,
+            'public_price' => 60000, 'status' => 'published', 'website_ids' => [$site->id],
+        ];
+        $this->put(route('products.update', $product), $form)->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($message) => str_contains($message, 'dikirim ke GitHub'));
+        $this->assertStringContainsString('Rp 60.000', $page);
+        $this->assertStringContainsString('"price": 60000', $page);
+        $this->assertStringContainsString('<nav>Navigasi lama</nav>', $page);
+        $this->assertStringContainsString('<p>Detail produk asli</p>', $page);
+        $this->assertStringNotContainsString('12345', $page);
+        $this->assertSame('60000.00', $product->refresh()->public_price);
+
+        $this->put(route('products.update', $product), $form)->assertSessionHasNoErrors();
+        $this->assertCount(1, Http::recorded(fn (Request $request) => $request->method() === 'PUT'));
+    }
+
     private function fixture(): Website
     {
         config(['services.github.token' => 'test-token', 'services.github.site_tokens' => []]);

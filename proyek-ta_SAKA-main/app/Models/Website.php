@@ -14,7 +14,7 @@ class Website extends Model
 
     protected $fillable = ['name', 'slug', 'domain', 'api_key', 'is_active'];
 
-    protected $casts = ['is_active' => 'boolean'];
+    protected $casts = ['is_active' => 'boolean', 'article_sync_slugs' => 'array'];
 
     public function hasLocalPreview(): bool
     {

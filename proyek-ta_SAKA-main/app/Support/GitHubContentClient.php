@@ -9,6 +9,30 @@ use Illuminate\Support\Facades\Http;
 
 class GitHubContentClient
 {
+    /** @return list<string> */
+    public function listFiles(WebsiteRepository $repository, string $path): array
+    {
+        try {
+            $response = $this->request($repository)->get($this->endpoint($repository, $path), ['ref' => $repository->branch]);
+        } catch (ConnectionException) {
+            throw new DomainException('Tidak dapat terhubung ke GitHub.');
+        }
+
+        if ($response->status() === 404) {
+            return [];
+        }
+        if (! $response->ok()) {
+            throw new DomainException($this->errorMessage($response->status()));
+        }
+
+        $entries = $response->json();
+        if (! is_array($entries) || ! array_is_list($entries)) {
+            throw new DomainException('Daftar file GitHub tidak valid.');
+        }
+
+        return array_values(array_column(array_filter($entries, fn (array $entry) => ($entry['type'] ?? null) === 'file'), 'name'));
+    }
+
     public function readFile(WebsiteRepository $repository, string $path): ?array
     {
         try {

@@ -12,7 +12,7 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
-        // $schedule->command('inspire')->hourly();
+        $schedule->command('saka:sync-articles')->everyMinute()->withoutOverlapping(10);
     }
 
     /**

@@ -47,6 +47,22 @@ GitHub saat ini belum memverifikasi keberhasilan deployment website.
    C:\laragon\bin\php\php-8.1.10-Win32-vs16-x64\php.exe artisan serve
    ```
 
+## Impor otomatis artikel
+
+SAKA memeriksa artikel baru di website aktif setiap menit saat scheduler
+berjalan. Artikel diambil setelah halaman publik bisa dibuka. Pemeriksaan
+pertama mencatat alamat yang sudah ada agar riwayat artikel tetap rapi.
+
+Jalankan dari folder aplikasi SAKA:
+
+```powershell
+php artisan migrate
+php artisan schedule:work
+```
+
+Di server yang sudah menjalankan `php artisan schedule:run` setiap menit,
+jadwal impor ikut berjalan.
+
 ## Akun demo lokal
 
 | Peran | Email | Kata sandi |

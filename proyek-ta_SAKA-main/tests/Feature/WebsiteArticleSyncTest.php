@@ -1,0 +1,62 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Website;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class WebsiteArticleSyncTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_it_imports_new_articles_after_publication_once_with_their_cover(): void
+    {
+        $site = Website::create([
+            'name' => 'Souvenir Lebaran', 'slug' => 'souvenir-lebaran', 'domain' => 'souvenirlebaran.web.id',
+            'api_key' => 'test', 'is_active' => true,
+        ]);
+        $origin = 'https://'.$site->domain;
+        $listed = false;
+        $public = false;
+        $cover = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO/aF1sAAAAASUVORK5CYII=');
+        Storage::fake('public');
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use ($origin, &$listed, &$public, $cover) {
+            return match ($request->url()) {
+                $origin.'/sitemap.xml' => Http::response('<urlset><url><loc>'.$origin.'/blog/artikel-lama</loc></url></urlset>'),
+                $origin.'/blog' => Http::response($listed ? '<main><a href="artikel-baru.html">Baru</a></main>' : '<main></main>', 200, ['Content-Type' => 'text/html']),
+                $origin.'/blog/artikel-baru' => $public
+                    ? Http::response('<link rel="canonical" href="'.$origin.'/blog/artikel-baru"><meta property="og:image" content="/assets/cover.png"><main><h1>Artikel baru</h1><article class="lb-article-body"><p>Pembuka artikel.</p><h2>Subjudul</h2><p>Isi artikel yang diambil.</p></article></main>', 200, ['Content-Type' => 'text/html'])
+                    : Http::response([], 404),
+                $origin.'/assets/cover.png' => Http::response($cover, 200, ['Content-Type' => 'image/png']),
+            };
+        });
+
+        $this->artisan('saka:sync-articles')->assertSuccessful();
+        $this->assertSame(['artikel-lama'], $site->refresh()->article_sync_slugs);
+        $this->assertDatabaseCount('articles', 0);
+
+        $listed = true;
+        $this->artisan('saka:sync-articles')->assertSuccessful();
+        $this->assertDatabaseCount('articles', 0);
+
+        $public = true;
+        $this->artisan('saka:sync-articles')->assertSuccessful();
+        $article = $site->articles()->sole();
+        $this->assertSame('Artikel baru', $article->title);
+        $this->assertSame($origin.'/blog/artikel-baru', $article->source_url);
+        $this->assertStringContainsString('Isi artikel yang diambil.', $article->content);
+        $this->assertSame('heading', $article->editableLayout()['blocks'][0]['type']);
+        Storage::disk('public')->assertExists($article->cover_image);
+
+        $this->artisan('saka:sync-articles')->assertSuccessful();
+        $this->assertDatabaseCount('articles', 1);
+        $article->delete();
+        $this->artisan('saka:sync-articles')->assertSuccessful();
+        $this->assertDatabaseCount('articles', 0);
+    }
+}

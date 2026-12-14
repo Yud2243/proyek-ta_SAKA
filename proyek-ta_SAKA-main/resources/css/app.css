@@ -181,7 +181,7 @@
         background: linear-gradient(112deg, #effaff, #d1edff);
     }
 
-    .ui-hero::after, .ui-login-brand::after {
+    .ui-hero::after {
         content: '';
         position: absolute;
         z-index: -1;
@@ -204,12 +204,25 @@
     }
 
     .ui-login-brand {
-        @apply relative isolate hidden overflow-hidden rounded-3xl border border-sky-100 p-10 text-sky-950 lg:flex lg:flex-col lg:justify-between;
-        background: radial-gradient(ellipse at right bottom, #8fcef7, transparent 70%), #e4f5ff;
+        @apply relative isolate hidden overflow-hidden rounded-3xl border border-sky-100 bg-sky-950 p-10 text-white lg:flex lg:flex-col lg:justify-between;
+    }
+
+    .ui-login-brand .ui-brand {
+        @apply text-white;
+    }
+
+    .ui-login-brand::before {
+        content: '';
+        @apply pointer-events-none absolute inset-0;
+        z-index: -2;
+        background: var(--login-artwork) center 44% / cover no-repeat;
+        transform: scale(1.06);
     }
 
     .ui-login-brand::after {
-        @apply -bottom-64 -right-24 top-auto;
+        content: '';
+        @apply pointer-events-none absolute inset-0 -z-10;
+        background: linear-gradient(180deg, #071b30bf, #071b3026 26%, transparent 46%, #071b30c7 85%, #071b30eb);
     }
 
     .ui-table {

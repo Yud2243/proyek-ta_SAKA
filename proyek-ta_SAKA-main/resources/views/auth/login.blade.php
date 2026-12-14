@@ -8,7 +8,7 @@
 </head>
 <body class="ui-app-shell grid min-h-screen place-items-center p-4 sm:p-8">
     <main class="grid w-full max-w-[64rem] gap-3 lg:grid-cols-2">
-        <div class="ui-login-brand min-h-[33rem]">
+        <div class="ui-login-brand min-h-[33rem]" style="--login-artwork: url('{{ asset('images/login-trees.png') }}')">
             <div class="ui-brand text-xl"><span class="ui-brand-mark" aria-hidden="true">S</span> SAKA Hub</div>
             <p class="max-w-sm text-4xl font-extrabold leading-tight tracking-tight">Kelola produk dan artikel di satu tempat.</p>
         </div>

@@ -1,0 +1,169 @@
+---
+import DashboardLayout from '@/layouts/DashboardLayout.astro';
+import { getSessionFromCookies } from '@/lib/auth/crypto';
+import { hasPermission } from '@/lib/auth/rbac';
+import { readStore } from '@/lib/storage';
+
+const session = getSessionFromCookies(Astro.cookies);
+if (!session) return Astro.redirect('/login');
+
+const store = await readStore();
+const canManage = hasPermission(session.role, 'category:manage');
+const categories = [...store.categories].sort((a, b) => a.urutan - b.urutan);
+---
+
+<DashboardLayout title="Manajemen Kategori" activeMenu="categories" session={session}>
+  <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <p class="text-xs text-slate-500 dark:text-slate-400">
+      Kelola kategori produk terstandarisasi untuk seluruh website Saka Souvenir.
+    </p>
+    {canManage && (
+      <button id="add-cat-btn" type="button" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">
+        + Tambah Kategori
+      </button>
+    )}
+  </div>
+
+  <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+    <table class="w-full text-left text-xs">
+      <thead class="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+        <tr>
+          <th class="p-3">Urutan</th>
+          <th class="p-3">Nama Kategori</th>
+          <th class="p-3">Slug</th>
+          <th class="p-3">Deskripsi</th>
+          <th class="p-3">Status</th>
+          {canManage && <th class="p-3 text-right">Aksi</th>}
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+        {categories.length === 0 ? (
+          <tr>
+            <td colspan="6" class="p-8 text-center text-slate-500">Belum ada kategori terdaftar.</td>
+          </tr>
+        ) : (
+          categories.map((c) => (
+            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+              <td class="p-3 font-mono">{c.urutan}</td>
+              <td class="p-3 font-semibold text-slate-900 dark:text-white">{c.nama}</td>
+              <td class="p-3 font-mono text-slate-500">{c.slug}</td>
+              <td class="p-3 text-slate-600 dark:text-slate-300">{c.deskripsi || '-'}</td>
+              <td class="p-3">
+                <span class={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${c.aktif ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-slate-100 text-slate-600'}`}>
+                  {c.aktif ? 'Aktif' : 'Nonaktif'}
+                </span>
+              </td>
+              {canManage && (
+                <td class="p-3 text-right space-x-1">
+                  <button type="button" class="edit-cat-btn rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-300" data-cat={JSON.stringify(c)}>Edit</button>
+                  <button type="button" class="del-cat-btn rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" data-id={c.id} data-name={c.nama}>Hapus</button>
+                </td>
+              )}
+            </tr>
+          ))
+        )}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Modal Kategori -->
+  <div id="cat-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <h3 id="cat-modal-title" class="text-base font-semibold">Tambah Kategori</h3>
+      <form id="cat-form" class="mt-4 space-y-3">
+        <input type="hidden" id="c-id" />
+        <div>
+          <label class="mb-1 block text-xs font-medium">Nama Kategori *</label>
+          <input id="c-nama" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Slug (opsional)</label>
+          <input id="c-slug" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Deskripsi</label>
+          <textarea id="c-desc" rows="2" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="mb-1 block text-xs font-medium">Urutan</label>
+            <input id="c-urutan" type="number" min="0" value="0" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+          </div>
+          <div class="flex items-end pb-2">
+            <label class="flex items-center gap-2 text-xs">
+              <input id="c-aktif" type="checkbox" checked class="rounded" />
+              <span>Aktif</span>
+            </label>
+          </div>
+        </div>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" id="close-cat-modal" class="rounded-xl border border-slate-200 px-4 py-2 text-xs dark:border-slate-700">Batal</button>
+          <button type="submit" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script is:inline>
+    const modal = document.getElementById('cat-modal');
+    function openCatModal(c = null) {
+      document.getElementById('cat-modal-title').textContent = c ? 'Edit Kategori' : 'Tambah Kategori';
+      document.getElementById('c-id').value = c ? c.id : '';
+      document.getElementById('c-nama').value = c ? c.nama : '';
+      document.getElementById('c-slug').value = c ? c.slug : '';
+      document.getElementById('c-desc').value = c ? c.deskripsi : '';
+      document.getElementById('c-urutan').value = c ? c.urutan : 0;
+      document.getElementById('c-aktif').checked = c ? c.aktif : true;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+    document.getElementById('add-cat-btn')?.addEventListener('click', () => openCatModal());
+    document.getElementById('close-cat-modal')?.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    });
+    document.querySelectorAll('.edit-cat-btn').forEach((btn) => {
+      btn.addEventListener('click', () => openCatModal(JSON.parse(btn.dataset.cat)));
+    });
+    document.getElementById('cat-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('c-id').value;
+      const payload = {
+        nama: document.getElementById('c-nama').value,
+        slug: document.getElementById('c-slug').value || undefined,
+        deskripsi: document.getElementById('c-desc').value,
+        urutan: Number(document.getElementById('c-urutan').value),
+        aktif: document.getElementById('c-aktif').checked,
+      };
+      try {
+        if (id) {
+          await window.sakaApi(`/api/categories/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+          window.showToast('Kategori diperbarui.', 'success');
+        } else {
+          await window.sakaApi('/api/categories', { method: 'POST', body: JSON.stringify(payload) });
+          window.showToast('Kategori ditambahkan.', 'success');
+        }
+        setTimeout(() => window.location.reload(), 500);
+      } catch (err) {
+        window.showToast(err.message, 'error');
+      }
+    });
+    document.querySelectorAll('.del-cat-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ok = await window.confirmAction({
+          title: 'Hapus Kategori',
+          message: `Hapus kategori "${btn.dataset.name}"?`,
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await window.sakaApi(`/api/categories/${btn.dataset.id}`, { method: 'DELETE' });
+          window.showToast('Kategori dihapus.', 'success');
+          setTimeout(() => window.location.reload(), 400);
+        } catch (err) {
+          window.showToast(err.message, 'error');
+        }
+      });
+    });
+  </script>
+</DashboardLayout>

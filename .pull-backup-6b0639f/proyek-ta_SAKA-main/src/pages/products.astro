@@ -1,0 +1,735 @@
+---
+import DashboardLayout from '@/layouts/DashboardLayout.astro';
+import { getSessionFromCookies } from '@/lib/auth/crypto';
+import { canAccessWebsite, hasPermission } from '@/lib/auth/rbac';
+import { readStore } from '@/lib/storage';
+
+const session = getSessionFromCookies(Astro.cookies);
+if (!session) return Astro.redirect('/login');
+
+const store = await readStore();
+const websites = store.websites.filter((w) => canAccessWebsite(session, w.id));
+const categories = store.categories;
+const initialQ = Astro.url.searchParams.get('q') || '';
+const canCreate = hasPermission(session.role, 'product:create');
+const canUpdate = hasPermission(session.role, 'product:update');
+const canArchive = hasPermission(session.role, 'product:archive');
+const canDelete = hasPermission(session.role, 'product:delete');
+const canPublish = hasPermission(session.role, 'publish:execute');
+---
+
+<DashboardLayout title="Manajemen Produk" activeMenu="products" session={session}>
+  <!-- Toolbar Atas -->
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <select id="filter-website" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-900">
+        <option value="">Semua Website Diizinkan</option>
+        {websites.map((w) => <option value={w.id}>{w.nama} ({w.domain})</option>)}
+      </select>
+      <select id="filter-category" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900">
+        <option value="">Semua Kategori</option>
+        {categories.map((c) => <option value={c.id}>{c.nama}</option>)}
+      </select>
+      <select id="filter-status" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900">
+        <option value="">Semua Status</option>
+        <option value="aktif">Aktif</option>
+        <option value="nonaktif">Nonaktif</option>
+        <option value="draft">Draft</option>
+        <option value="arsip">Arsip</option>
+      </select>
+      <select id="sort-by" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900">
+        <option value="updated_desc">Terbaru Diperbarui</option>
+        <option value="name_asc">Nama A-Z</option>
+        <option value="price_asc">Harga Terendah</option>
+        <option value="price_desc">Harga Tertinggi</option>
+      </select>
+      <input
+        id="search-input"
+        type="search"
+        value={initialQ}
+        placeholder="Cari nama, SKU, slug..."
+        class="w-48 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+      />
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <a
+        id="export-csv-btn"
+        href="/api/products/csv"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+      >
+        Export CSV
+      </a>
+      {canCreate && (
+        <button id="open-csv-btn" type="button" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+          Import CSV
+        </button>
+      )}
+      {canCreate && (
+        <button id="add-product-btn" type="button" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700">
+          + Tambah Produk
+        </button>
+      )}
+    </div>
+  </div>
+
+  <!-- Bar Aksi Massal -->
+  {canUpdate && (
+    <div id="bulk-bar" class="mb-4 hidden flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs dark:border-blue-800 dark:bg-blue-950/40">
+      <span class="font-semibold text-blue-900 dark:text-blue-200">
+        <span id="selected-count">0</span> produk dipilih
+      </span>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" data-bulk="activate" class="bulk-btn rounded-lg bg-emerald-600 px-2.5 py-1 text-white">Aktifkan</button>
+        <button type="button" data-bulk="deactivate" class="bulk-btn rounded-lg bg-slate-600 px-2.5 py-1 text-white">Nonaktifkan</button>
+        <button type="button" data-bulk="archive" class="bulk-btn rounded-lg bg-amber-600 px-2.5 py-1 text-white">Arsipkan</button>
+        <button type="button" data-bulk="duplicate" class="bulk-btn rounded-lg bg-indigo-600 px-2.5 py-1 text-white">Duplikat</button>
+        <button type="button" id="bulk-price-btn" class="rounded-lg bg-blue-600 px-2.5 py-1 text-white">Edit Harga Massal</button>
+        <button type="button" id="bulk-cat-btn" class="rounded-lg bg-violet-600 px-2.5 py-1 text-white">Pindah Kategori</button>
+        {canDelete && (
+          <button type="button" data-bulk="delete" class="bulk-btn rounded-lg bg-rose-600 px-2.5 py-1 text-white">Hapus Permanen</button>
+        )}
+      </div>
+    </div>
+  )}
+
+  <!-- Tabel Produk -->
+  <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+          <tr>
+            <th class="p-3 w-8"><input type="checkbox" id="select-all" /></th>
+            <th class="p-3">Produk</th>
+            <th class="p-3">Website</th>
+            <th class="p-3">Kategori</th>
+            <th class="p-3">Harga</th>
+            <th class="p-3">Min. Order</th>
+            <th class="p-3">Status</th>
+            <th class="p-3 text-right">Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="products-tbody" class="divide-y divide-slate-100 dark:divide-slate-800">
+          <!-- Loading skeleton -->
+          <tr>
+            <td colspan="8" class="p-6">
+              <div class="space-y-3">
+                <div class="skeleton h-10 w-full"></div>
+                <div class="skeleton h-10 w-full"></div>
+                <div class="skeleton h-10 w-full"></div>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <!-- Pagination -->
+    <div class="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs dark:border-slate-800">
+      <span id="pagination-info" class="text-slate-500">Memuat data...</span>
+      <div class="flex gap-2">
+        <button id="prev-page" type="button" class="rounded-lg border border-slate-200 px-3 py-1 disabled:opacity-40 dark:border-slate-700">Sebelumnya</button>
+        <button id="next-page" type="button" class="rounded-lg border border-slate-200 px-3 py-1 disabled:opacity-40 dark:border-slate-700">Berikutnya</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Tambah/Edit Produk -->
+  <div id="product-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div class="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <h2 id="product-modal-title" class="text-base font-semibold text-slate-900 dark:text-white">Tambah Produk</h2>
+      <form id="product-form" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <input type="hidden" id="p-id" />
+        <div>
+          <label class="mb-1 block text-xs font-medium">Website Tujuan *</label>
+          <select id="p-website" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+            {websites.map((w) => <option value={w.id}>{w.nama} ({w.domain})</option>)}
+          </select>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">SKU *</label>
+          <input id="p-sku" required placeholder="SK-TMB-001" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Nama Produk *</label>
+          <input id="p-nama" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Slug URL</label>
+          <input id="p-slug" placeholder="otomatis-dari-nama" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Kategori</label>
+          <select id="p-category" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+            <option value="">-- Pilih Kategori --</option>
+            {categories.map((c) => <option value={c.id}>{c.nama}</option>)}
+          </select>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Status Produk</label>
+          <select id="p-status" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+            <option value="aktif">Aktif</option>
+            <option value="nonaktif">Nonaktif</option>
+            <option value="draft">Draft</option>
+            <option value="arsip">Arsip</option>
+          </select>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Harga Jual (Rp) *</label>
+          <input id="p-harga" type="number" min="0" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Harga Promo (Rp, opsional)</label>
+          <input id="p-promo" type="number" min="0" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Visibilitas Harga</label>
+          <select id="p-visibilitas" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+            <option value="normal">Harga Normal</option>
+            <option value="mulai_dari">Mulai Dari</option>
+            <option value="hubungi_admin">Hubungi Admin</option>
+            <option value="tersembunyi">Harga Disembunyikan</option>
+          </select>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Minimum Order *</label>
+          <input id="p-minorder" type="number" min="1" value="1" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div class="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-800/50 dark:bg-amber-950/20">
+          <div class="mb-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+            Data Internal Rahasia (TIDAK PERNAH dikirim ke repository publik / website pelanggan)
+          </div>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label class="mb-1 block text-[11px]">Harga Modal Internal (Rp)</label>
+              <input id="p-modal-internal" type="number" min="0" class="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs dark:border-amber-800 dark:bg-slate-900" />
+            </div>
+            <div>
+              <label class="mb-1 block text-[11px]">Catatan Vendor / Margin</label>
+              <input id="p-catatan-internal" class="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs dark:border-amber-800 dark:bg-slate-900" />
+            </div>
+          </div>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Material</label>
+          <input id="p-material" placeholder="Stainless Steel SUS 304" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Ukuran</label>
+          <input id="p-ukuran" placeholder="22.5 x 6.5 cm" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Warna (pisahkan dengan koma)</label>
+          <input id="p-warna" placeholder="Hitam, Putih, Navy" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">URL Foto Utama</label>
+          <input id="p-foto" placeholder="/images/demo-tumbler.svg" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="mb-1 block text-xs font-medium">Deskripsi Singkat</label>
+          <textarea id="p-desc-short" rows="2" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"></textarea>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="mb-1 block text-xs font-medium">Deskripsi Lengkap</label>
+          <textarea id="p-desc-long" rows="3" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"></textarea>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Meta Title (SEO)</label>
+          <input id="p-meta-title" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Meta Description (SEO)</label>
+          <input id="p-meta-desc" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+
+        <div class="sm:col-span-2 mt-4 flex justify-end gap-2">
+          <button type="button" id="close-product-modal" class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium dark:border-slate-700">Batal</button>
+          <button type="submit" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Simpan sebagai Draft</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Import CSV -->
+  <div id="csv-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <h3 class="text-base font-semibold">Import Produk dari CSV</h3>
+      <p class="mt-1 text-xs text-slate-500">Header wajib: <code>sku,nama,harga</code>. Kolom opsional: <code>slug,kategoriNama,hargaPromo,minimumOrder,material,ukuran,deskripsiSingkat</code>.</p>
+      <div class="mt-3 space-y-3">
+        <select id="csv-website" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+          {websites.map((w) => <option value={w.id}>{w.nama} ({w.domain})</option>)}
+        </select>
+        <input id="csv-file" type="file" accept=".csv,text/csv" class="block w-full text-xs" />
+        <textarea id="csv-text" rows="5" placeholder="Atau tempel isi CSV di sini..." class="w-full rounded-xl border border-slate-200 p-2.5 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-800"></textarea>
+      </div>
+      <div class="mt-4 flex justify-end gap-2">
+        <button type="button" id="close-csv-modal" class="rounded-xl border border-slate-200 px-4 py-2 text-xs dark:border-slate-700">Batal</button>
+        <button type="button" id="submit-csv-btn" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">Import Sekarang</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Publikasi Multi-Website -->
+  <div id="multi-pub-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <h3 class="text-base font-semibold">Publikasi Produk ke Multi-Website</h3>
+      <p id="mp-prod-name" class="mt-1 text-xs text-slate-500"></p>
+      <input type="hidden" id="mp-prod-id" />
+
+      <div class="mt-4 space-y-2.5" id="mp-websites-list">
+        {websites.map((w) => (
+          <div class="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+            <label class="flex items-center gap-2 text-xs font-semibold">
+              <input type="checkbox" class="mp-check rounded" value={w.id} />
+              <span>{w.nama}</span>
+              <span class="font-normal text-slate-500">({w.domain})</span>
+            </label>
+            <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input type="text" data-ov-nama={w.id} placeholder="Override Nama (opsional)" class="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-800" />
+              <input type="number" data-ov-harga={w.id} placeholder="Override Harga Rp" class="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-800" />
+              <select data-ov-vis={w.id} class="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-800">
+                <option value="">Visibilitas Default</option>
+                <option value="normal">Normal</option>
+                <option value="mulai_dari">Mulai Dari</option>
+                <option value="hubungi_admin">Hubungi Admin</option>
+                <option value="tersembunyi">Tersembunyi</option>
+              </select>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div class="mt-4 flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
+        <label class="flex items-center gap-2 text-xs">
+          <input type="checkbox" id="mp-dryrun" checked class="rounded" />
+          <span>Mode Dry-Run (Simulasi aman sebelum commit asli)</span>
+        </label>
+        <div class="flex gap-2">
+          <button type="button" id="close-mp-modal" class="rounded-xl border border-slate-200 px-4 py-2 text-xs dark:border-slate-700">Batal</button>
+          <button type="button" id="run-mp-btn" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white">Jalankan Publikasi</button>
+        </div>
+      </div>
+      <div id="mp-results" class="mt-4 hidden space-y-2 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Modal Preview Katalog -->
+  <div id="preview-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <div id="preview-body"></div>
+      <div class="mt-5 flex justify-end">
+        <button type="button" id="close-preview-modal" class="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white dark:bg-blue-600">Tutup Preview</button>
+      </div>
+    </div>
+  </div>
+
+  <script is:inline define:vars={{ canUpdate, canArchive, canPublish, websiteMap: Object.fromEntries(websites.map(w => [w.id, w.nama])) }}>
+    let currentPage = 1;
+    let totalPages = 1;
+    let currentProducts = [];
+    const selectedIds = new Set();
+
+    async function loadProducts() {
+      const params = new URLSearchParams({
+        websiteId: document.getElementById('filter-website').value,
+        categoryId: document.getElementById('filter-category').value,
+        status: document.getElementById('filter-status').value,
+        sort: document.getElementById('sort-by').value,
+        q: document.getElementById('search-input').value,
+        page: String(currentPage),
+        limit: '15',
+      });
+      document.getElementById('export-csv-btn').href = `/api/products/csv?websiteId=${encodeURIComponent(params.get('websiteId'))}`;
+
+      const tbody = document.getElementById('products-tbody');
+      try {
+        const data = await window.sakaApi(`/api/products?${params.toString()}`);
+        currentProducts = data.products;
+        totalPages = data.pagination.totalPages;
+        document.getElementById('pagination-info').textContent = `Halaman ${data.pagination.page} dari ${totalPages} (Total ${data.pagination.total} produk)`;
+        document.getElementById('prev-page').disabled = currentPage <= 1;
+        document.getElementById('next-page').disabled = currentPage >= totalPages;
+
+        if (!currentProducts.length) {
+          tbody.innerHTML = `<tr><td colspan="8" class="p-10 text-center text-slate-500">Tidak ada produk yang cocok dengan filter saat ini.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = currentProducts.map((p) => {
+          const badge = p.status === 'aktif'
+            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+            : p.status === 'arsip'
+              ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+              : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+
+          const priceText = p.visibilitasHarga === 'hubungi_admin'
+            ? 'Hubungi Admin'
+            : p.visibilitasHarga === 'tersembunyi'
+              ? 'Disembunyikan'
+              : (p.visibilitasHarga === 'mulai_dari' ? 'Mulai ' : '') + window.formatRupiah(p.hargaPromo || p.harga);
+
+          return `
+            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+              <td class="p-3"><input type="checkbox" class="row-check" value="${p.id}" ${selectedIds.has(p.id) ? 'checked' : ''} /></td>
+              <td class="p-3">
+                <div class="flex items-center gap-3">
+                  <img src="${p.fotoUtama || '/images/demo-tumbler.svg'}" alt="${p.nama}" class="h-10 w-10 rounded-lg border border-slate-200 object-cover dark:border-slate-700" />
+                  <div>
+                    <div class="font-semibold text-slate-900 dark:text-white">${p.nama}</div>
+                    <div class="text-[11px] text-slate-500">SKU: ${p.sku}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="p-3 text-slate-600 dark:text-slate-300">${websiteMap[p.websiteId] || p.websiteId}</td>
+              <td class="p-3">${p.kategoriNama}</td>
+              <td class="p-3 font-medium">${priceText}</td>
+              <td class="p-3">${p.minimumOrder} pcs</td>
+              <td class="p-3"><span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium ${badge}">${p.status}</span></td>
+              <td class="p-3 text-right space-x-1 whitespace-nowrap">
+                <button type="button" class="preview-btn rounded-lg border border-slate-200 px-2 py-1 text-[11px] dark:border-slate-700" data-id="${p.id}">Preview</button>
+                ${canPublish ? `<button type="button" class="mp-btn rounded-lg bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300" data-id="${p.id}">Multi-Web</button>` : ''}
+                ${canUpdate ? `<button type="button" class="edit-btn rounded-lg bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-300" data-id="${p.id}">Edit</button>` : ''}
+                ${canArchive ? `<button type="button" class="archive-btn rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300" data-id="${p.id}" data-name="${p.nama}">Arsip</button>` : ''}
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        bindRowEvents();
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-rose-600">${err.message}</td></tr>`;
+      }
+    }
+
+    function updateBulkBar() {
+      const bar = document.getElementById('bulk-bar');
+      if (!bar) return;
+      document.getElementById('selected-count').textContent = String(selectedIds.size);
+      if (selectedIds.size > 0) {
+        bar.classList.remove('hidden');
+        bar.classList.add('flex');
+      } else {
+        bar.classList.add('hidden');
+        bar.classList.remove('flex');
+      }
+    }
+
+    function bindRowEvents() {
+      document.querySelectorAll('.row-check').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          if (cb.checked) selectedIds.add(cb.value);
+          else selectedIds.delete(cb.value);
+          updateBulkBar();
+        });
+      });
+
+      document.querySelectorAll('.edit-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = currentProducts.find((x) => x.id === btn.dataset.id);
+          if (p) openProductModal(p);
+        });
+      });
+
+      document.querySelectorAll('.preview-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = currentProducts.find((x) => x.id === btn.dataset.id);
+          if (!p) return;
+          document.getElementById('preview-body').innerHTML = `
+            <img src="${p.fotoUtama || '/images/demo-tumbler.svg'}" class="h-48 w-full rounded-xl object-cover bg-slate-100" />
+            <div class="mt-3 text-xs text-blue-600 font-medium">${p.kategoriNama}</div>
+            <h3 class="mt-1 text-base font-bold">${p.nama}</h3>
+            <div class="mt-1 text-sm font-semibold text-emerald-600">${window.formatRupiah(p.hargaPromo || p.harga)} <span class="text-xs font-normal text-slate-400">(Min. ${p.minimumOrder} pcs)</span></div>
+            <p class="mt-2 text-xs text-slate-600 dark:text-slate-300">${p.deskripsiLengkap || p.deskripsiSingkat || '-'}</p>
+            <div class="mt-3 text-[11px] text-slate-500">Material: ${p.material || '-'} | Ukuran: ${p.ukuran || '-'}</div>
+          `;
+          document.getElementById('preview-modal').classList.remove('hidden');
+          document.getElementById('preview-modal').classList.add('flex');
+        });
+      });
+
+      document.querySelectorAll('.archive-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const ok = await window.confirmAction({
+            title: 'Arsipkan Produk',
+            message: `Arsipkan produk "${btn.dataset.name}"? Produk tidak akan tampil di katalog publik namun tetap aman di arsip.`,
+            confirmText: 'Arsipkan',
+          });
+          if (!ok) return;
+          try {
+            await window.sakaApi(`/api/products/${btn.dataset.id}`, { method: 'DELETE' });
+            window.showToast('Produk diarsipkan dan masuk ke Draft Perubahan.', 'success');
+            loadProducts();
+          } catch (err) {
+            window.showToast(err.message, 'error');
+          }
+        });
+      });
+
+      document.querySelectorAll('.mp-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = currentProducts.find((x) => x.id === btn.dataset.id);
+          if (!p) return;
+          document.getElementById('mp-prod-id').value = p.id;
+          document.getElementById('mp-prod-name').textContent = `Produk sumber: ${p.nama} (${window.formatRupiah(p.harga)})`;
+          document.getElementById('mp-results').classList.add('hidden');
+          document.getElementById('multi-pub-modal').classList.remove('hidden');
+          document.getElementById('multi-pub-modal').classList.add('flex');
+        });
+      });
+    }
+
+    function openProductModal(p = null) {
+      document.getElementById('product-modal-title').textContent = p ? `Edit Produk: ${p.nama}` : 'Tambah Produk Baru';
+      document.getElementById('p-id').value = p ? p.id : '';
+      document.getElementById('p-website').value = p ? p.websiteId : document.getElementById('filter-website').value || document.getElementById('p-website').options[0]?.value;
+      document.getElementById('p-website').disabled = Boolean(p);
+      document.getElementById('p-sku').value = p ? p.sku : '';
+      document.getElementById('p-nama').value = p ? p.nama : '';
+      document.getElementById('p-slug').value = p ? p.slug : '';
+      document.getElementById('p-category').value = p ? p.kategoriId : '';
+      document.getElementById('p-status').value = p ? p.status : 'aktif';
+      document.getElementById('p-harga').value = p ? p.harga : 0;
+      document.getElementById('p-promo').value = p && p.hargaPromo !== null ? p.hargaPromo : '';
+      document.getElementById('p-visibilitas').value = p ? p.visibilitasHarga : 'normal';
+      document.getElementById('p-minorder').value = p ? p.minimumOrder : 1;
+      document.getElementById('p-modal-internal').value = p && p.hargaModalInternal !== null ? p.hargaModalInternal : '';
+      document.getElementById('p-catatan-internal').value = p ? p.catatanInternal : '';
+      document.getElementById('p-material').value = p ? p.material : '';
+      document.getElementById('p-ukuran').value = p ? p.ukuran : '';
+      document.getElementById('p-warna').value = p ? (p.warna || []).join(', ') : '';
+      document.getElementById('p-foto').value = p ? p.fotoUtama : '/images/demo-tumbler.svg';
+      document.getElementById('p-desc-short').value = p ? p.deskripsiSingkat : '';
+      document.getElementById('p-desc-long').value = p ? p.deskripsiLengkap : '';
+      document.getElementById('p-meta-title').value = p ? p.metaTitle : '';
+      document.getElementById('p-meta-desc').value = p ? p.metaDescription : '';
+
+      document.getElementById('product-modal').classList.remove('hidden');
+      document.getElementById('product-modal').classList.add('flex');
+    }
+
+    document.getElementById('add-product-btn')?.addEventListener('click', () => openProductModal());
+    document.getElementById('close-product-modal')?.addEventListener('click', () => {
+      document.getElementById('product-modal').classList.add('hidden');
+      document.getElementById('product-modal').classList.remove('flex');
+    });
+    document.getElementById('close-preview-modal')?.addEventListener('click', () => {
+      document.getElementById('preview-modal').classList.add('hidden');
+      document.getElementById('preview-modal').classList.remove('flex');
+    });
+
+    document.getElementById('product-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('p-id').value;
+      const promoVal = document.getElementById('p-promo').value;
+      const modalIntVal = document.getElementById('p-modal-internal').value;
+      const payload = {
+        websiteId: document.getElementById('p-website').value,
+        sku: document.getElementById('p-sku').value,
+        nama: document.getElementById('p-nama').value,
+        slug: document.getElementById('p-slug').value,
+        kategoriId: document.getElementById('p-category').value,
+        status: document.getElementById('p-status').value,
+        harga: Number(document.getElementById('p-harga').value),
+        hargaPromo: promoVal !== '' ? Number(promoVal) : null,
+        visibilitasHarga: document.getElementById('p-visibilitas').value,
+        minimumOrder: Number(document.getElementById('p-minorder').value),
+        hargaModalInternal: modalIntVal !== '' ? Number(modalIntVal) : null,
+        catatanInternal: document.getElementById('p-catatan-internal').value,
+        material: document.getElementById('p-material').value,
+        ukuran: document.getElementById('p-ukuran').value,
+        warna: document.getElementById('p-warna').value.split(',').map((s) => s.trim()).filter(Boolean),
+        fotoUtama: document.getElementById('p-foto').value,
+        deskripsiSingkat: document.getElementById('p-desc-short').value,
+        deskripsiLengkap: document.getElementById('p-desc-long').value,
+        metaTitle: document.getElementById('p-meta-title').value,
+        metaDescription: document.getElementById('p-meta-desc').value,
+      };
+      try {
+        if (id) {
+          await window.sakaApi(`/api/products/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+          window.showToast('Produk diperbarui & disimpan ke Draft Perubahan.', 'success');
+        } else {
+          await window.sakaApi('/api/products', { method: 'POST', body: JSON.stringify(payload) });
+          window.showToast('Produk baru ditambahkan & disimpan ke Draft Perubahan.', 'success');
+        }
+        document.getElementById('product-modal').classList.add('hidden');
+        document.getElementById('product-modal').classList.remove('flex');
+        loadProducts();
+      } catch (err) {
+        window.showToast(err.message, 'error');
+      }
+    });
+
+    // Bulk actions
+    document.getElementById('select-all')?.addEventListener('change', (e) => {
+      document.querySelectorAll('.row-check').forEach((cb) => {
+        cb.checked = e.target.checked;
+        if (cb.checked) selectedIds.add(cb.value);
+        else selectedIds.delete(cb.value);
+      });
+      updateBulkBar();
+    });
+
+    document.querySelectorAll('.bulk-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const action = btn.dataset.bulk;
+        const ok = await window.confirmAction({
+          title: 'Konfirmasi Aksi Massal',
+          message: `Jalankan aksi "${action}" pada ${selectedIds.size} produk terpilih?`,
+          danger: action === 'delete',
+        });
+        if (!ok) return;
+        try {
+          await window.sakaApi('/api/products/bulk', {
+            method: 'POST',
+            body: JSON.stringify({ action, productIds: Array.from(selectedIds) }),
+          });
+          selectedIds.clear();
+          updateBulkBar();
+          window.showToast('Aksi massal berhasil dijalankan.', 'success');
+          loadProducts();
+        } catch (err) {
+          window.showToast(err.message, 'error');
+        }
+      });
+    });
+
+    document.getElementById('bulk-price-btn')?.addEventListener('click', async () => {
+      const val = prompt('Masukkan perubahan harga (misal 5000 untuk +Rp5.000, atau -2000 untuk turun Rp2.000):');
+      if (val === null || val.trim() === '') return;
+      const num = Number(val);
+      if (Number.isNaN(num)) return window.showToast('Angka tidak valid.', 'error');
+      try {
+        await window.sakaApi('/api/products/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'bulk_price',
+            productIds: Array.from(selectedIds),
+            priceMode: 'fixed',
+            priceValue: num,
+          }),
+        });
+        selectedIds.clear();
+        updateBulkBar();
+        window.showToast('Harga massal berhasil diperbarui.', 'success');
+        loadProducts();
+      } catch (err) {
+        window.showToast(err.message, 'error');
+      }
+    });
+
+    document.getElementById('bulk-cat-btn')?.addEventListener('click', async () => {
+      const catName = prompt('Masukkan nama kategori tujuan:');
+      if (!catName) return;
+      try {
+        await window.sakaApi('/api/products/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'bulk_category',
+            productIds: Array.from(selectedIds),
+            targetCategoryName: catName,
+          }),
+        });
+        selectedIds.clear();
+        updateBulkBar();
+        window.showToast('Kategori massal diperbarui.', 'success');
+        loadProducts();
+      } catch (err) {
+        window.showToast(err.message, 'error');
+      }
+    });
+
+    // CSV Import
+    document.getElementById('open-csv-btn')?.addEventListener('click', () => {
+      document.getElementById('csv-modal').classList.remove('hidden');
+      document.getElementById('csv-modal').classList.add('flex');
+    });
+    document.getElementById('close-csv-modal')?.addEventListener('click', () => {
+      document.getElementById('csv-modal').classList.add('hidden');
+      document.getElementById('csv-modal').classList.remove('flex');
+    });
+    document.getElementById('csv-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (file) document.getElementById('csv-text').value = await file.text();
+    });
+    document.getElementById('submit-csv-btn')?.addEventListener('click', async () => {
+      try {
+        const res = await window.sakaApi('/api/products/csv', {
+          method: 'POST',
+          body: JSON.stringify({
+            websiteId: document.getElementById('csv-website').value,
+            csvText: document.getElementById('csv-text').value,
+          }),
+        });
+        window.showToast(`Berhasil mengimpor ${res.imported} produk.`, 'success');
+        document.getElementById('csv-modal').classList.add('hidden');
+        document.getElementById('csv-modal').classList.remove('flex');
+        loadProducts();
+      } catch (err) {
+        window.showToast(err.message, 'error');
+      }
+    });
+
+    // Multi-website Publish
+    document.getElementById('close-mp-modal')?.addEventListener('click', () => {
+      document.getElementById('multi-pub-modal').classList.add('hidden');
+      document.getElementById('multi-pub-modal').classList.remove('flex');
+    });
+    document.getElementById('run-mp-btn')?.addEventListener('click', async () => {
+      const checked = Array.from(document.querySelectorAll('.mp-check:checked')).map((c) => c.value);
+      if (!checked.length) return window.showToast('Pilih minimal 1 website tujuan.', 'warning');
+      const overrides = checked.map((wid) => {
+        const nama = document.querySelector(`[data-ov-nama="${wid}"]`)?.value;
+        const harga = document.querySelector(`[data-ov-harga="${wid}"]`)?.value;
+        const vis = document.querySelector(`[data-ov-vis="${wid}"]`)?.value;
+        return {
+          websiteId: wid,
+          ...(nama ? { nama } : {}),
+          ...(harga ? { harga: Number(harga) } : {}),
+          ...(vis ? { visibilitasHarga: vis } : {}),
+        };
+      });
+      try {
+        const res = await window.sakaApi('/api/publish', {
+          method: 'POST',
+          body: JSON.stringify({
+            websiteIds: checked,
+            sourceProductId: document.getElementById('mp-prod-id').value,
+            dryRun: document.getElementById('mp-dryrun').checked,
+            commitMessage: 'feat(catalog): publikasi produk multi-website',
+            overrides,
+          }),
+        });
+        const box = document.getElementById('mp-results');
+        box.innerHTML = res.outcomes.map((o) => `
+          <div class="rounded-lg border p-2.5 ${o.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}">
+            <strong>${o.websiteName}:</strong> [${o.status}] ${o.message}
+          </div>
+        `).join('');
+        box.classList.remove('hidden');
+        window.showToast('Proses publikasi multi-website selesai.', res.ok ? 'success' : 'warning');
+      } catch (err) {
+        window.showToast(err.message, 'error');
+      }
+    });
+
+    ['filter-website', 'filter-category', 'filter-status', 'sort-by'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('change', () => {
+        currentPage = 1;
+        loadProducts();
+      });
+    });
+    document.getElementById('search-input')?.addEventListener('input', () => {
+      currentPage = 1;
+      loadProducts();
+    });
+    document.getElementById('prev-page')?.addEventListener('click', () => {
+      if (currentPage > 1) { currentPage--; loadProducts(); }
+    });
+    document.getElementById('next-page')?.addEventListener('click', () => {
+      if (currentPage < totalPages) { currentPage++; loadProducts(); }
+    });
+
+    loadProducts();
+  </script>
+</DashboardLayout>

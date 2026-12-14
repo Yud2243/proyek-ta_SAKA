@@ -1,0 +1,126 @@
+---
+import DashboardLayout from '@/layouts/DashboardLayout.astro';
+import { getSessionFromCookies } from '@/lib/auth/crypto';
+import { canAccessWebsite, hasPermission } from '@/lib/auth/rbac';
+import { readStore } from '@/lib/storage';
+
+const session = getSessionFromCookies(Astro.cookies);
+if (!session) return Astro.redirect('/login');
+
+const store = await readStore();
+const websites = store.websites.filter((w) => canAccessWebsite(session, w.id));
+const canRollback = hasPermission(session.role, 'history:rollback');
+---
+
+<DashboardLayout title="Riwayat Publikasi & Aktivitas" activeMenu="history" session={session}>
+  <div class="mb-4 flex flex-wrap items-center gap-2">
+    <select id="his-website" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900">
+      <option value="">Semua Website</option>
+      {websites.map((w) => <option value={w.id}>{w.nama}</option>)}
+    </select>
+    <select id="his-status" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900">
+      <option value="">Semua Status</option>
+      <option value="berhasil_tayang">Berhasil Tayang</option>
+      <option value="commit_berhasil">Commit Berhasil</option>
+      <option value="menunggu_persetujuan_pr">Menunggu PR</option>
+      <option value="gagal">Gagal</option>
+      <option value="konflik_perubahan">Konflik Perubahan</option>
+    </select>
+    <input id="his-user" type="search" placeholder="Filter nama admin..." class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900" />
+  </div>
+
+  <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+          <tr>
+            <th class="p-3">Waktu (WIB)</th>
+            <th class="p-3">Admin</th>
+            <th class="p-3">Website & Produk</th>
+            <th class="p-3">Perubahan</th>
+            <th class="p-3">Commit SHA</th>
+            <th class="p-3">Status</th>
+            {canRollback && <th class="p-3 text-right">Aksi</th>}
+          </tr>
+        </thead>
+        <tbody id="history-tbody" class="divide-y divide-slate-100 dark:divide-slate-800">
+          <tr><td colspan="7" class="p-6"><div class="skeleton h-10 w-full"></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script is:inline define:vars={{ canRollback }}>
+    async function loadHistory() {
+      const params = new URLSearchParams({
+        websiteId: document.getElementById('his-website').value,
+        status: document.getElementById('his-status').value,
+        user: document.getElementById('his-user').value,
+      });
+      const tbody = document.getElementById('history-tbody');
+      try {
+        const data = await window.sakaApi(`/api/history?${params.toString()}`);
+        if (!data.history.length) {
+          tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-500">Belum ada riwayat aktivitas.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = data.history.map((h) => {
+          const badge = h.statusPublikasi === 'berhasil_tayang' || h.statusPublikasi === 'commit_berhasil'
+            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+            : h.statusPublikasi === 'gagal' || h.statusPublikasi === 'konflik_perubahan'
+              ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
+              : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
+
+          return `
+            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+              <td class="p-3 whitespace-nowrap text-[11px] text-slate-500">${h.timestampWib}</td>
+              <td class="p-3 font-medium">${h.userName}</td>
+              <td class="p-3">
+                <div class="font-semibold">${h.websiteName}</div>
+                <div class="text-[11px] text-slate-500">${h.productName}</div>
+              </td>
+              <td class="p-3">
+                <div>${h.jenisPerubahan}</div>
+                ${h.pesanError ? `<div class="text-[11px] text-rose-600">${h.pesanError}</div>` : ''}
+              </td>
+              <td class="p-3 font-mono text-[11px]">${h.commitSha ? h.commitSha.slice(0, 10) : '-'}</td>
+              <td class="p-3"><span class="rounded-full px-2.5 py-0.5 text-[10px] font-medium ${badge}">${h.statusPublikasi}</span></td>
+              ${canRollback ? `
+                <td class="p-3 text-right">
+                  ${h.productId ? `<button type="button" class="rollback-btn rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300" data-id="${h.id}" data-prod="${h.productName}">Rollback</button>` : '-'}
+                </td>
+              ` : ''}
+            </tr>
+          `;
+        }).join('');
+
+        document.querySelectorAll('.rollback-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const ok = await window.confirmAction({
+              title: 'Konfirmasi Rollback',
+              message: `Kembalikan produk "${btn.dataset.prod}" ke versi sebelum perubahan ini? Sistem akan membuat commit baru tanpa menghapus perubahan produk lain.`,
+              confirmText: 'Jalankan Rollback',
+            });
+            if (!ok) return;
+            try {
+              const res = await window.sakaApi('/api/history', {
+                method: 'POST',
+                body: JSON.stringify({ historyId: btn.dataset.id, dryRun: false }),
+              });
+              window.showToast(res.message || 'Rollback berhasil dijalankan.', 'success');
+              loadHistory();
+            } catch (err) {
+              window.showToast(err.message, 'error');
+            }
+          });
+        });
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-rose-600">${err.message}</td></tr>`;
+      }
+    }
+
+    ['his-website', 'his-status'].forEach((id) => document.getElementById(id)?.addEventListener('change', loadHistory));
+    document.getElementById('his-user')?.addEventListener('input', loadHistory);
+    loadHistory();
+  </script>
+</DashboardLayout>

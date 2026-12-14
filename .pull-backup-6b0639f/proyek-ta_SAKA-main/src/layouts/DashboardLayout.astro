@@ -1,0 +1,421 @@
+---
+import '../styles/global.css';
+import {
+  LayoutDashboard,
+  Globe,
+  Package,
+  FolderTree,
+  Image as ImageIcon,
+  FileDiff,
+  FileText,
+  Braces,
+  History,
+  Users,
+  Settings,
+  LogOut,
+  Search,
+  Sun,
+  Moon,
+  Menu,
+  X,
+  ShieldCheck,
+} from 'lucide-astro';
+import type { SessionPayload } from '@/lib/auth/crypto';
+import { ROLE_LABELS } from '@/lib/auth/rbac';
+import { getAppMode } from '@/lib/storage';
+import { readStore } from '@/lib/storage';
+import { canAccessWebsite, hasPermission } from '@/lib/auth/rbac';
+
+interface Props {
+  title: string;
+  activeMenu:
+    | 'dashboard'
+    | 'websites'
+    | 'products'
+    | 'articles'
+    | 'json'
+    | 'categories'
+    | 'media'
+    | 'drafts'
+    | 'history'
+    | 'users'
+    | 'settings';
+  session: SessionPayload;
+}
+
+const { title, activeMenu, session } = Astro.props;
+const appMode = getAppMode();
+const visibleWebsites = (await readStore()).websites.filter((website) => canAccessWebsite(session, website.id));
+
+const navItems = [
+  { id: 'dashboard', label: 'Dashboard', href: '/', icon: 'dashboard' },
+  { id: 'websites', label: 'Manajemen Website', href: '/websites', icon: 'websites' },
+  { id: 'products', label: 'Manajemen Produk', href: '/products', icon: 'products' },
+  { id: 'articles', label: 'Artikel', href: '/articles', icon: 'articles' },
+  { id: 'json', label: 'Data JSON', href: '/json-reader', icon: 'json' },
+  { id: 'categories', label: 'Manajemen Kategori', href: '/categories', icon: 'categories' },
+  { id: 'media', label: 'Manajemen Media', href: '/media', icon: 'media' },
+  { id: 'drafts', label: 'Draft Perubahan', href: '/drafts', icon: 'drafts' },
+  { id: 'history', label: 'Riwayat Publikasi', href: '/history', icon: 'history' },
+  { id: 'users', label: 'Manajemen Pengguna', href: '/users', icon: 'users' },
+  { id: 'settings', label: 'Pengaturan', href: '/settings', icon: 'settings' },
+].filter((item) => {
+  if (item.id === 'users' || item.id === 'settings') return session.role === 'super_admin';
+  if (item.id === 'websites') return hasPermission(session.role, 'website:read');
+  return true;
+});
+---
+
+<!doctype html>
+<html lang="id" class="h-full">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title} — Saka Catalog Manager</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script is:inline>
+      (function () {
+        const theme = localStorage.getItem('saka_theme');
+        if (theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+  </head>
+  <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
+    <div class="flex min-h-screen">
+      <!-- Backdrop Mobile -->
+      <div
+        id="sidebar-backdrop"
+        class="fixed inset-0 z-30 hidden bg-slate-950/60 backdrop-blur-xs lg:hidden"
+      ></div>
+
+      <!-- Sidebar Navy Gelap -->
+      <aside
+        id="app-sidebar"
+        class="fixed inset-y-0 left-0 z-40 flex w-68 -translate-x-full flex-col bg-[#0f172a] text-slate-200 transition-transform duration-200 lg:static lg:translate-x-0"
+      >
+        <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+          <a href="/" class="flex items-center gap-3">
+            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+              <ShieldCheck class="h-5 w-5" />
+            </div>
+            <div>
+              <div class="text-sm font-bold tracking-tight text-white">Saka Catalog</div>
+              <div class="text-[11px] text-slate-400">Multi-Website CMS</div>
+            </div>
+          </a>
+          <button
+            id="close-sidebar-btn"
+            type="button"
+            class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
+            aria-label="Tutup menu"
+          >
+            <X class="h-5 w-5" />
+          </button>
+        </div>
+
+        <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+          {
+            navItems.map((item) => {
+              const isActive = item.id === activeMenu;
+              return (
+                <a
+                  href={item.href}
+                  class={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                  }`}
+                >
+                  {item.icon === 'dashboard' && <LayoutDashboard class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'websites' && <Globe class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'products' && <Package class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'articles' && <FileText class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'json' && <Braces class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'categories' && <FolderTree class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'media' && <ImageIcon class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'drafts' && <FileDiff class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'history' && <History class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'users' && <Users class="h-4 w-4 shrink-0" />}
+                  {item.icon === 'settings' && <Settings class="h-4 w-4 shrink-0" />}
+                  <span>{item.label}</span>
+                </a>
+              );
+            })
+          }
+        </nav>
+
+        <div class="border-t border-slate-800 p-3">
+          <button
+            id="logout-btn"
+            type="button"
+            class="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-rose-300 transition-colors hover:bg-rose-500/15 hover:text-rose-200"
+          >
+            <LogOut class="h-4 w-4 shrink-0" />
+            <span>Keluar</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Main Area -->
+      <div class="flex min-w-0 flex-1 flex-col">
+        <!-- Topbar -->
+        <header class="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900/95 sm:px-6">
+          <div class="flex items-center gap-3">
+            <button
+              id="open-sidebar-btn"
+              type="button"
+              class="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
+              aria-label="Buka menu"
+            >
+              <Menu class="h-5 w-5" />
+            </button>
+            <div>
+              <h1 class="text-base font-semibold text-slate-900 dark:text-white sm:text-lg">
+                {title}
+              </h1>
+            </div>
+            <span
+              class={`hidden rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline-flex ${
+                appMode === 'production'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                  : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+              }`}
+            >
+              {appMode === 'production' ? 'PRODUKSI' : 'MODE DEMO'}
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2.5">
+            <div class="relative hidden lg:block">
+              <select id="global-website-selector" aria-label="Pilih website aktif" class="max-w-52 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                <option value="">Pilih website</option>
+                {visibleWebsites.map((website) => <option value={website.id} data-domain={website.domain}>{website.nama}</option>)}
+              </select>
+            </div>
+            <button id="open-selected-website" type="button" class="hidden rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 lg:block dark:border-slate-700 dark:text-blue-300">Lihat Website</button>
+            <!-- Pencarian Global -->
+            <form action="/products" method="get" class="relative hidden md:block">
+              <Search class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                name="q"
+                placeholder="Cari produk / SKU global..."
+                class="w-56 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-9 text-xs text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              />
+            </form>
+
+            <!-- Toggle Dark/Light Mode -->
+            <button
+              id="theme-toggle-btn"
+              type="button"
+              class="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              title="Ubah Tema Terang / Gelap"
+            >
+              <Sun class="hidden h-4 w-4 dark:block" />
+              <Moon class="block h-4 w-4 dark:hidden" />
+            </button>
+
+            <!-- Info Pengguna -->
+            <div class="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-700 dark:bg-slate-800">
+              <div class="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-xs font-semibold text-white">
+                {session.nama.charAt(0).toUpperCase()}
+              </div>
+              <div class="hidden text-left sm:block">
+                <div class="max-w-36 truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  {session.nama}
+                </div>
+                <div class="text-[10px] text-slate-500 dark:text-slate-400">
+                  {ROLE_LABELS[session.role]}
+                </div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <!-- Konten Halaman -->
+        <main class="flex-1 p-4 sm:p-6">
+          <slot />
+        </main>
+      </div>
+    </div>
+
+    <!-- Container Toast Notification -->
+    <div
+      id="toast-container"
+      class="fixed right-4 bottom-4 z-50 flex max-w-sm flex-col gap-2"
+    ></div>
+
+    <!-- Modal Konfirmasi Global -->
+    <div
+      id="confirm-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+    >
+      <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+        <h3 id="confirm-modal-title" class="text-base font-semibold text-slate-900 dark:text-white">
+          Konfirmasi Tindakan
+        </h3>
+        <p id="confirm-modal-message" class="mt-2 text-sm text-slate-600 dark:text-slate-300"></p>
+        <div class="mt-6 flex justify-end gap-2.5">
+          <button
+            id="confirm-modal-cancel"
+            type="button"
+            class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            Batal
+          </button>
+          <button
+            id="confirm-modal-ok"
+            type="button"
+            class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+          >
+            Ya, Lanjutkan
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script is:inline>
+      // Helper membaca cookie CSRF
+      window.getCookie = function (name) {
+        const value = `; ${document.cookie}`;
+        const parts = value.split(`; ${name}=`);
+        if (parts.length === 2) return parts.pop().split(';').shift();
+        return '';
+      };
+
+      // Wrapper fetch API dengan CSRF token otomatis
+      window.sakaApi = async function (url, options = {}) {
+        const headers = new Headers(options.headers || {});
+        const method = (options.method || 'GET').toUpperCase();
+        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+          headers.set('x-csrf-token', window.getCookie('saka_csrf') || '');
+        }
+        if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+          headers.set('Content-Type', 'application/json');
+        }
+        const res = await fetch(url, { ...options, headers });
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Terjadi kesalahan pada server.');
+          }
+          return data;
+        }
+        if (!res.ok) throw new Error('Terjadi kesalahan pada server.');
+        return res;
+      };
+
+      window.formatRupiah = function (num) {
+        return new Intl.NumberFormat('id-ID', {
+          style: 'currency',
+          currency: 'IDR',
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }).format(Number(num) || 0);
+      };
+
+      window.showToast = function (message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const colors = {
+          success: 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100',
+          error: 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-100',
+          warning: 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100',
+          info: 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100',
+        };
+        const el = document.createElement('div');
+        el.className = `rounded-xl border px-4 py-3 text-xs font-medium shadow-lg transition-all ${colors[type] || colors.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 250);
+        }, 3800);
+      };
+
+      window.confirmAction = function ({ title = 'Konfirmasi', message, confirmText = 'Ya, Lanjutkan', danger = false }) {
+        return new Promise((resolve) => {
+          const modal = document.getElementById('confirm-modal');
+          const titleEl = document.getElementById('confirm-modal-title');
+          const msgEl = document.getElementById('confirm-modal-message');
+          const okBtn = document.getElementById('confirm-modal-ok');
+          const cancelBtn = document.getElementById('confirm-modal-cancel');
+
+          titleEl.textContent = title;
+          msgEl.textContent = message;
+          okBtn.textContent = confirmText;
+          okBtn.className = danger
+            ? 'rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700'
+            : 'rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700';
+
+          modal.classList.remove('hidden');
+          modal.classList.add('flex');
+
+          function cleanup(result) {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            okBtn.removeEventListener('click', onOk);
+            cancelBtn.removeEventListener('click', onCancel);
+            resolve(result);
+          }
+          function onOk() { cleanup(true); }
+          function onCancel() { cleanup(false); }
+
+          okBtn.addEventListener('click', onOk);
+          cancelBtn.addEventListener('click', onCancel);
+        });
+      };
+
+      // Sidebar mobile drawer
+      const sidebar = document.getElementById('app-sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      document.getElementById('open-sidebar-btn')?.addEventListener('click', () => {
+        sidebar?.classList.remove('-translate-x-full');
+        backdrop?.classList.remove('hidden');
+      });
+      function closeSidebar() {
+        sidebar?.classList.add('-translate-x-full');
+        backdrop?.classList.add('hidden');
+      }
+      document.getElementById('close-sidebar-btn')?.addEventListener('click', closeSidebar);
+      backdrop?.addEventListener('click', closeSidebar);
+
+      // Theme toggle
+      document.getElementById('theme-toggle-btn')?.addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        localStorage.setItem('saka_theme', isDark ? 'dark' : 'light');
+      });
+
+      // Website aktif disimpan per browser dan dapat dipakai setiap halaman/modul.
+      const websiteSelector = document.getElementById('global-website-selector');
+      if (websiteSelector) {
+        websiteSelector.value = localStorage.getItem('saka_active_website') || '';
+        websiteSelector.addEventListener('change', () => localStorage.setItem('saka_active_website', websiteSelector.value));
+      }
+      document.getElementById('open-selected-website')?.addEventListener('click', () => {
+        const option = websiteSelector?.selectedOptions?.[0];
+        const domain = option?.dataset?.domain;
+        if (domain) window.open(`https://${domain}`, '_blank', 'noopener,noreferrer');
+        else window.showToast('Pilih website terlebih dahulu.', 'warning');
+      });
+
+      // Logout
+      document.getElementById('logout-btn')?.addEventListener('click', async () => {
+        try {
+          await window.sakaApi('/api/auth/logout', { method: 'POST' });
+          window.location.href = '/login';
+        } catch (err) {
+          window.showToast(err.message, 'error');
+        }
+      });
+    </script>
+  </body>
+</html>

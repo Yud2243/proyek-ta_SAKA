@@ -1,0 +1,356 @@
+---
+import DashboardLayout from '@/layouts/DashboardLayout.astro';
+import { getSessionFromCookies } from '@/lib/auth/crypto';
+import { canAccessWebsite, hasPermission } from '@/lib/auth/rbac';
+import { readStore } from '@/lib/storage';
+
+const session = getSessionFromCookies(Astro.cookies);
+if (!session) return Astro.redirect('/login');
+
+const store = await readStore();
+const websites = store.websites.filter((w) => canAccessWebsite(session, w.id));
+const canCreate = hasPermission(session.role, 'website:create');
+const canUpdate = hasPermission(session.role, 'website:update');
+const canDelete = hasPermission(session.role, 'website:delete');
+const canTest = hasPermission(session.role, 'website:test_connection');
+---
+
+<DashboardLayout title="Manajemen Website" activeMenu="websites" session={session}>
+  <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">
+        Kelola koneksi repository GitHub, branch, lokasi file katalog, dan adapter masing-masing website.
+      </p>
+    </div>
+    {
+      canCreate && (
+        <button
+          id="add-website-btn"
+          type="button"
+          class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700"
+        >
+          + Tambah Website
+        </button>
+      )
+    }
+  </div>
+
+  <!-- Daftar Website -->
+  <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" id="websites-grid">
+    {
+      websites.map((w) => (
+        <div class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-900 dark:text-white">{w.nama}</h3>
+                <div class="text-xs text-blue-600 dark:text-blue-400">{w.domain}</div>
+              </div>
+              <span
+                class={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                  w.connectionStatus === 'terhubung'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                    : w.connectionStatus === 'perlu_konfigurasi'
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                      : w.connectionStatus === 'terputus'
+                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
+                        : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {w.connectionStatus === 'terhubung'
+                  ? 'Terhubung'
+                  : w.connectionStatus === 'perlu_konfigurasi'
+                    ? 'Perlu Konfigurasi'
+                    : w.connectionStatus === 'terputus'
+                      ? 'Terputus'
+                      : 'Belum Diuji'}
+              </span>
+            </div>
+
+            <div class="mt-3 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              <div><strong>Repo:</strong> <code>{w.githubOwner || '-'}/{w.repoName || '-'}</code> ({w.branch})</div>
+              <div><strong>Katalog:</strong> <code>{w.catalogPath}</code></div>
+              <div><strong>Gambar:</strong> <code>{w.imageDir}</code></div>
+              <div><strong>Adapter:</strong> <span class="uppercase font-mono">{w.adapterType}</span> • <strong>Deploy:</strong> {w.deploymentMethod}</div>
+              {w.protectedBranch && (
+                <div class="text-amber-600 dark:text-amber-400">Branch terlindungi (Publikasi via Pull Request)</div>
+              )}
+            </div>
+
+            <p class="mt-3 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+              {w.statusDetail}
+            </p>
+          </div>
+
+          <div class="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            {canTest && (
+              <button
+                type="button"
+                class="test-conn-btn rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600"
+                data-id={w.id}
+              >
+                Test Connection & Audit
+              </button>
+            )}
+            {canUpdate && (
+              <button
+                type="button"
+                class="edit-web-btn rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                data-website={JSON.stringify(w)}
+              >
+                Edit
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                class="del-web-btn rounded-xl border border-rose-200 px-3 py-1.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                data-id={w.id}
+                data-name={w.nama}
+              >
+                Hapus
+              </button>
+            )}
+          </div>
+        </div>
+      ))
+    }
+  </div>
+
+  <!-- Modal Tambah/Edit Website -->
+  <div id="website-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <h2 id="website-modal-title" class="text-base font-semibold text-slate-900 dark:text-white">
+        Tambah Website Baru
+      </h2>
+      <form id="website-form" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <input type="hidden" id="w-id" />
+        <div>
+          <label class="mb-1 block text-xs font-medium">Nama Website *</label>
+          <input id="w-nama" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Domain Website *</label>
+          <input id="w-domain" required placeholder="contoh.com" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">GitHub Owner</label>
+          <input id="w-owner" placeholder="saka-souvenir" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Nama Repository</label>
+          <input id="w-repo" placeholder="sakasouvenir-web" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Branch *</label>
+          <input id="w-branch" value="main" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Adapter Katalog *</label>
+          <select id="w-adapter" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+            <option value="json">JSON</option>
+            <option value="js">JavaScript</option>
+            <option value="ts">TypeScript</option>
+            <option value="markdown">Markdown</option>
+            <option value="astro-content">Astro Content Collections</option>
+            <option value="astro-component">Komponen Astro (Hardcoded)</option>
+            <option value="html-static">HTML Statis</option>
+          </select>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Lokasi File Data Katalog *</label>
+          <input id="w-catalog-path" value="src/data/products.json" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Lokasi Folder Gambar *</label>
+          <input id="w-image-dir" value="public/images/products" required class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Metode Deployment</label>
+          <select id="w-deploy" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+            <option value="vercel">Vercel</option>
+            <option value="netlify">Netlify</option>
+            <option value="cloudflare-pages">Cloudflare Pages</option>
+            <option value="github-actions">GitHub Actions</option>
+            <option value="manual">Manual</option>
+          </select>
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium">Struktur Data</label>
+          <input id="w-structure" value="Array JSON Produk" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </div>
+        <div class="sm:col-span-2 flex items-center gap-4 pt-1">
+          <label class="flex items-center gap-2 text-xs">
+            <input type="checkbox" id="w-protected" class="rounded" />
+            <span>Branch terlindungi (wajib Pull Request)</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs">
+            <input type="checkbox" id="w-demo" class="rounded" />
+            <span>Simulasi Demo Lokal</span>
+          </label>
+        </div>
+
+        <div class="sm:col-span-2 mt-4 flex justify-end gap-2">
+          <button type="button" id="close-web-modal" class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium dark:border-slate-700">
+            Batal
+          </button>
+          <button type="submit" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">
+            Simpan Website
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Hasil Audit & Rencana Migrasi -->
+  <div id="audit-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div class="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <h3 class="text-base font-semibold text-slate-900 dark:text-white">Hasil Test Connection & Audit Adapter</h3>
+      <div id="audit-content" class="mt-4 space-y-3 text-xs"></div>
+      <div class="mt-5 flex justify-end">
+        <button type="button" id="close-audit-modal" class="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white dark:bg-blue-600">
+          Tutup & Muat Ulang
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script is:inline>
+    const modal = document.getElementById('website-modal');
+    const form = document.getElementById('website-form');
+
+    function openWebsiteModal(w = null) {
+      document.getElementById('website-modal-title').textContent = w ? `Edit Website: ${w.nama}` : 'Tambah Website Baru';
+      document.getElementById('w-id').value = w ? w.id : '';
+      document.getElementById('w-nama').value = w ? w.nama : '';
+      document.getElementById('w-domain').value = w ? w.domain : '';
+      document.getElementById('w-owner').value = w ? w.githubOwner : '';
+      document.getElementById('w-repo').value = w ? w.repoName : '';
+      document.getElementById('w-branch').value = w ? w.branch : 'main';
+      document.getElementById('w-adapter').value = w ? w.adapterType : 'json';
+      document.getElementById('w-catalog-path').value = w ? w.catalogPath : 'src/data/products.json';
+      document.getElementById('w-image-dir').value = w ? w.imageDir : 'public/images/products';
+      document.getElementById('w-deploy').value = w ? w.deploymentMethod : 'vercel';
+      document.getElementById('w-structure').value = w ? w.dataStructure : 'Array JSON Produk';
+      document.getElementById('w-protected').checked = Boolean(w?.protectedBranch);
+      document.getElementById('w-demo').checked = Boolean(w?.isDemo);
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    document.getElementById('add-website-btn')?.addEventListener('click', () => openWebsiteModal());
+    document.getElementById('close-web-modal')?.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    });
+
+    document.querySelectorAll('.edit-web-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const w = JSON.parse(btn.dataset.website);
+        openWebsiteModal(w);
+      });
+    });
+
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('w-id').value;
+      const payload = {
+        nama: document.getElementById('w-nama').value,
+        domain: document.getElementById('w-domain').value,
+        githubOwner: document.getElementById('w-owner').value,
+        repoName: document.getElementById('w-repo').value,
+        branch: document.getElementById('w-branch').value,
+        adapterType: document.getElementById('w-adapter').value,
+        catalogPath: document.getElementById('w-catalog-path').value,
+        imageDir: document.getElementById('w-image-dir').value,
+        deploymentMethod: document.getElementById('w-deploy').value,
+        dataStructure: document.getElementById('w-structure').value,
+        protectedBranch: document.getElementById('w-protected').checked,
+        isDemo: document.getElementById('w-demo').checked,
+      };
+      try {
+        if (id) {
+          await window.sakaApi(`/api/websites/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+          window.showToast('Konfigurasi website diperbarui.', 'success');
+        } else {
+          await window.sakaApi('/api/websites', { method: 'POST', body: JSON.stringify(payload) });
+          window.showToast('Website baru ditambahkan.', 'success');
+        }
+        setTimeout(() => window.location.reload(), 600);
+      } catch (err) {
+        window.showToast(err.message, 'error');
+      }
+    });
+
+    document.querySelectorAll('.del-web-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ok = await window.confirmAction({
+          title: 'Hapus Website',
+          message: `Yakin ingin menghapus konfigurasi website "${btn.dataset.name}"?`,
+          confirmText: 'Hapus',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await window.sakaApi(`/api/websites/${btn.dataset.id}`, { method: 'DELETE' });
+          window.showToast('Website dihapus.', 'success');
+          setTimeout(() => window.location.reload(), 500);
+        } catch (err) {
+          window.showToast(err.message, 'error');
+        }
+      });
+    });
+
+    document.querySelectorAll('.test-conn-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.textContent = 'Menguji...';
+        try {
+          const data = await window.sakaApi(`/api/websites/${btn.dataset.id}/test`, { method: 'POST' });
+          const auditModal = document.getElementById('audit-modal');
+          const content = document.getElementById('audit-content');
+          const conn = data.connection;
+          const audit = data.audit;
+
+          let html = `
+            <div class="rounded-xl border p-3 ${conn.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200' : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'}">
+              <div class="font-semibold">Status: ${conn.status.toUpperCase()}</div>
+              <div class="mt-1">${conn.detail}</div>
+            </div>
+          `;
+          if (audit) {
+            html += `
+              <div class="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <div><strong>Adapter:</strong> ${audit.adapterType} | <strong>Produk Terdeteksi:</strong> ${audit.detectedProductCount}</div>
+                <div><strong>Hardcoded:</strong> ${audit.isHardcoded ? 'Ya (Perlu Migrasi)' : 'Tidak'}</div>
+              </div>
+            `;
+            if (audit.migrationPlan && audit.migrationPlan.needed) {
+              html += `
+                <div class="rounded-xl border border-blue-200 bg-blue-50 p-3 text-blue-900 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
+                  <div class="font-semibold">Rencana Migrasi Terstruktur (Aman SEO & Desain):</div>
+                  <p class="mt-1">${audit.migrationPlan.reason}</p>
+                  <ul class="mt-2 list-disc space-y-1 pl-4">
+                    ${audit.migrationPlan.steps.map((s) => `<li>${s}</li>`).join('')}
+                  </ul>
+                </div>
+              `;
+            }
+          }
+          content.innerHTML = html;
+          auditModal.classList.remove('hidden');
+          auditModal.classList.add('flex');
+        } catch (err) {
+          window.showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Test Connection & Audit';
+        }
+      });
+    });
+
+    document.getElementById('close-audit-modal')?.addEventListener('click', () => {
+      window.location.reload();
+    });
+  </script>
+</DashboardLayout>

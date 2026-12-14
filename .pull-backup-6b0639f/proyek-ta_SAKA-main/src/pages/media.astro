@@ -1,0 +1,199 @@
+---
+import DashboardLayout from '@/layouts/DashboardLayout.astro';
+import { getSessionFromCookies } from '@/lib/auth/crypto';
+import { canAccessWebsite, hasPermission } from '@/lib/auth/rbac';
+import { readStore } from '@/lib/storage';
+
+const session = getSessionFromCookies(Astro.cookies);
+if (!session) return Astro.redirect('/login');
+
+const store = await readStore();
+const websites = store.websites.filter((w) => canAccessWebsite(session, w.id));
+const canManage = hasPermission(session.role, 'media:manage');
+---
+
+<DashboardLayout title="Manajemen Media" activeMenu="media" session={session}>
+  {canManage && (
+    <div class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div>
+          <h2 class="text-sm font-semibold">Unggah Foto Produk</h2>
+          <p class="text-xs text-slate-500">Mendukung drag & drop, multi-upload, kompresi otomatis, dan konversi WebP.</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <select id="upload-website" class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+            <option value="global">Global (Semua Website)</option>
+            {websites.map((w) => <option value={w.id}>{w.nama}</option>)}
+          </select>
+          <label class="flex items-center gap-1.5 text-xs">
+            <input type="checkbox" id="convert-webp" checked class="rounded" />
+            <span>Konversi ke WebP</span>
+          </label>
+        </div>
+      </div>
+
+      <div
+        id="drop-zone"
+        class="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-8 text-center transition hover:border-blue-500 dark:border-slate-700 dark:bg-slate-800/40"
+      >
+        <p class="text-xs font-semibold text-slate-700 dark:text-slate-200">
+          Seret & lepas gambar ke sini, atau klik untuk memilih file
+        </p>
+        <p class="mt-1 text-[11px] text-slate-500">Format: JPG, PNG, WebP (Maks {store.settings.maxUploadSizeMb} MB per file)</p>
+        <input id="file-input" type="file" multiple accept="image/jpeg,image/png,image/webp" class="hidden" />
+      </div>
+    </div>
+  )}
+
+  <div id="media-grid" class="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+    <div class="skeleton h-56 w-full"></div>
+    <div class="skeleton h-56 w-full"></div>
+    <div class="skeleton h-56 w-full"></div>
+  </div>
+
+  <script is:inline define:vars={{ canManage }}>
+    async function compressToWebpIfNeeded(file, convertWebp) {
+      if (!convertWebp || file.type === 'image/svg+xml' || file.type === 'image/webp') {
+        return file;
+      }
+      return new Promise((resolve) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          const maxDim = 1400;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob((blob) => {
+            URL.revokeObjectURL(url);
+            if (!blob) return resolve(file);
+            const webpName = file.name.replace(/\.[^.]+$/, '') + '.webp';
+            resolve(new File([blob], webpName, { type: 'image/webp' }));
+          }, 'image/webp', 0.85);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          resolve(file);
+        };
+        img.src = url;
+      });
+    }
+
+    async function handleUpload(files) {
+      if (!files || !files.length) return;
+      const convertWebp = document.getElementById('convert-webp')?.checked ?? true;
+      const websiteId = document.getElementById('upload-website')?.value || 'global';
+      const fd = new FormData();
+      fd.append('websiteId', websiteId);
+
+      for (const f of files) {
+        const processed = await compressToWebpIfNeeded(f, convertWebp);
+        fd.append('files', processed);
+      }
+
+      try {
+        await window.sakaApi('/api/media', { method: 'POST', body: fd });
+        window.showToast(`${files.length} gambar berhasil diunggah.`, 'success');
+        loadMedia();
+      } catch (err) {
+        window.showToast(err.message, 'error');
+      }
+    }
+
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+
+    dropZone?.addEventListener('click', () => fileInput?.click());
+    dropZone?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-blue-500');
+    });
+    dropZone?.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-blue-500');
+    });
+    dropZone?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-blue-500');
+      handleUpload(e.dataTransfer.files);
+    });
+    fileInput?.addEventListener('change', (e) => handleUpload(e.target.files));
+
+    async function loadMedia() {
+      const grid = document.getElementById('media-grid');
+      try {
+        const data = await window.sakaApi('/api/media');
+        if (!data.media.length) {
+          grid.innerHTML = `<div class="col-span-full rounded-2xl border border-dashed border-slate-200 p-10 text-center text-xs text-slate-500">Belum ada media tersimpan.</div>`;
+          return;
+        }
+        grid.innerHTML = data.media.map((m) => `
+          <div class="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <img src="${m.url}" alt="${m.altText}" class="h-44 w-full bg-slate-100 object-cover dark:bg-slate-800" />
+            <div class="p-3.5 text-xs">
+              <div class="truncate font-semibold text-slate-900 dark:text-white" title="${m.fileName}">${m.fileName}</div>
+              <div class="mt-0.5 text-[11px] text-slate-500">${(m.sizeBytes / 1024).toFixed(1)} KB • Dipakai ${m.referencedByProductIds.length} produk</div>
+              <div class="mt-2">
+                <input type="text" value="${m.altText}" data-alt-id="${m.id}" ${canManage ? '' : 'disabled'} placeholder="Alt text SEO..." class="alt-input w-full rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-800" />
+              </div>
+              <div class="mt-2.5 flex items-center justify-between gap-2">
+                <button type="button" class="copy-url-btn rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-medium dark:bg-slate-800" data-url="${m.url}">Salin URL</button>
+                ${canManage ? `<button type="button" class="del-media-btn rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" data-id="${m.id}" data-name="${m.fileName}">Hapus</button>` : ''}
+              </div>
+            </div>
+          </div>
+        `).join('');
+
+        document.querySelectorAll('.copy-url-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            navigator.clipboard.writeText(btn.dataset.url);
+            window.showToast('URL gambar disalin.', 'info');
+          });
+        });
+
+        document.querySelectorAll('.alt-input').forEach((inp) => {
+          inp.addEventListener('change', async () => {
+            try {
+              await window.sakaApi(`/api/media/${inp.dataset.altId}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ altText: inp.value }),
+              });
+              window.showToast('Alt text diperbarui.', 'success');
+            } catch (err) {
+              window.showToast(err.message, 'error');
+            }
+          });
+        });
+
+        document.querySelectorAll('.del-media-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const ok = await window.confirmAction({
+              title: 'Hapus Media',
+              message: `Hapus file "${btn.dataset.name}"? Sistem akan menolak jika gambar masih digunakan produk aktif.`,
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              await window.sakaApi(`/api/media/${btn.dataset.id}`, { method: 'DELETE' });
+              window.showToast('Media dihapus.', 'success');
+              loadMedia();
+            } catch (err) {
+              window.showToast(err.message, 'error');
+            }
+          });
+        });
+      } catch (err) {
+        grid.innerHTML = `<div class="col-span-full text-xs text-rose-600">${err.message}</div>`;
+      }
+    }
+
+    loadMedia();
+  </script>
+</DashboardLayout>

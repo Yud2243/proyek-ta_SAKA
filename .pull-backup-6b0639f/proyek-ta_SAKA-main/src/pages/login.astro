@@ -1,0 +1,136 @@
+---
+import '../styles/global.css';
+import { ShieldCheck, Lock, User } from 'lucide-astro';
+import { getSessionFromCookies } from '@/lib/auth/crypto';
+import { getAppMode } from '@/lib/storage';
+
+const session = getSessionFromCookies(Astro.cookies);
+if (session) {
+  return Astro.redirect('/');
+}
+const appMode = getAppMode();
+---
+
+<!doctype html>
+<html lang="id" class="h-full">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Masuk — Saka Catalog Manager</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="flex min-h-screen items-center justify-center bg-slate-100 p-4 dark:bg-slate-950">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <div class="mb-6 flex items-center gap-3">
+        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0f172a] text-white shadow-sm dark:bg-blue-600">
+          <ShieldCheck class="h-6 w-6" />
+        </div>
+        <div>
+          <h1 class="text-lg font-bold text-slate-900 dark:text-white">Saka Catalog Manager</h1>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            CMS Katalog Multi-Website Saka Souvenir
+          </p>
+        </div>
+      </div>
+
+      <div id="login-error" class="mb-4 hidden rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200"></div>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="username" class="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            Username
+          </label>
+          <div class="relative">
+            <User class="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              id="username"
+              name="username"
+              type="text"
+              required
+              autocomplete="username"
+              placeholder="Masukkan username"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-4 pl-10 text-sm outline-none transition focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label for="password" class="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            Password
+          </label>
+          <div class="relative">
+            <Lock class="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              id="password"
+              name="password"
+              type="password"
+              required
+              autocomplete="current-password"
+              placeholder="Masukkan password"
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-4 pl-10 text-sm outline-none transition focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+        </div>
+
+        <button
+          id="submit-btn"
+          type="submit"
+          class="w-full rounded-xl bg-[#0f172a] py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60 dark:bg-blue-600 dark:hover:bg-blue-700"
+        >
+          Masuk ke Dashboard
+        </button>
+      </form>
+
+      {
+        appMode === 'demo' && (
+          <div class="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+            <div class="mb-1.5 font-semibold">Akun Pengujian (Mode Demo):</div>
+            <ul class="space-y-1 text-[11px]">
+              <li><strong>Super Admin:</strong> <code>superadmin</code> / <code>SakaAdmin123!</code></li>
+              <li><strong>Admin:</strong> <code>adminkatalog</code> / <code>Katalog123!</code></li>
+            </ul>
+          </div>
+        )
+      }
+    </div>
+
+    <script is:inline>
+      const form = document.getElementById('login-form');
+      const errBox = document.getElementById('login-error');
+      const btn = document.getElementById('submit-btn');
+
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        errBox.classList.add('hidden');
+        btn.disabled = true;
+        btn.textContent = 'Memproses...';
+
+        const username = document.getElementById('username').value;
+        const password = document.getElementById('password').value;
+
+        try {
+          const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Login gagal.');
+          }
+          window.location.href = '/';
+        } catch (err) {
+          errBox.textContent = err.message;
+          errBox.classList.remove('hidden');
+          btn.disabled = false;
+          btn.textContent = 'Masuk ke Dashboard';
+        }
+      });
+    </script>
+  </body>
+</html>

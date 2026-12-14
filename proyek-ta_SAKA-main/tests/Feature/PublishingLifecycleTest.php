@@ -52,7 +52,10 @@ class PublishingLifecycleTest extends TestCase
         $this->post(route('products.store'), $product)->assertSessionHasNoErrors()->assertRedirect(route('products.index'));
         $createdProduct = Product::where('slug', 'souvenir-awal')->firstOrFail();
         Storage::disk('public')->assertExists($createdProduct->cover_image);
-        $this->get(route('products.index'))->assertOk()->assertSee($product['name']);
+        $createdProduct->update(['public_price_label' => 'Rp20.000 – Rp25.000 / pcs']);
+        $this->get(route('products.index'))->assertOk()
+            ->assertSee($product['name'])->assertSee('Rp20.000 – Rp25.000 / pcs')
+            ->assertDontSee('Rp10.000')->assertDontSee('Rp15.000');
         $this->get(route('products.edit', $createdProduct))->assertOk()->assertSee($product['description']);
         $this->getJson($productsUrl, $headers)->assertOk()
             ->assertJsonPath('data.0.name', 'Souvenir awal')
@@ -61,18 +64,22 @@ class PublishingLifecycleTest extends TestCase
             ->assertJsonMissingPath('data.0.internal_price')
             ->assertJsonPath('data.0.cover_image_url', asset('storage/'.$createdProduct->cover_image));
         $product['name'] = 'Souvenir baru';
+        $product['public_price'] = 21000;
         $product['cover_image'] = $this->cover('produk-baru.png');
         $this->put(route('products.update', $createdProduct), $product)->assertSessionHasNoErrors()->assertRedirect(route('products.index'));
         $updatedProduct = $createdProduct->fresh();
+        $this->assertNull($updatedProduct->public_price_label);
         $this->assertNotSame($createdProduct->cover_image, $updatedProduct->cover_image);
         Storage::disk('public')->assertExists($updatedProduct->cover_image);
+        $this->get(route('products.index', ['website' => $website->id]))->assertOk()
+            ->assertSee('Rp21.000')->assertDontSee('Rp20.000')->assertDontSee('Rp10.000');
         $this->getJson($productsUrl, $headers)->assertOk()
             ->assertJsonPath('data.0.name', 'Souvenir baru')
             ->assertJsonPath('data.0.slug', 'souvenir-awal')
             ->assertJsonPath('data.0.cover_image_url', asset('storage/'.$updatedProduct->cover_image));
         $this->get(route('sites.preview', $preview + ['type' => 'produk', 'slug' => $createdProduct->slug]))
             ->assertOk()->assertSee(asset('storage/'.$updatedProduct->cover_image))
-            ->assertSee('Rp20.000');
+            ->assertSee('Rp21.000');
         $this->from(route('products.index'))->delete(route('products.destroy', $createdProduct))->assertRedirect(route('products.index'));
         $this->getJson($productsUrl, $headers)->assertOk()->assertJsonCount(0, 'data');
 
@@ -152,6 +159,12 @@ class PublishingLifecycleTest extends TestCase
         ])->assertSessionHasErrors('price');
 
         $this->assertSame('912345.00', $product->fresh()->price);
+
+        $product->update(['public_price' => null]);
+        $catalog = route('products.index', ['website' => $site->id]);
+        $this->get($catalog)->assertOk()->assertSee('Harga belum ditampilkan')->assertDontSee('Rp912.345');
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']))->get($catalog)->assertOk()
+            ->assertSeeInOrder(['Rp912.345', 'Harga internal']);
     }
 
     private function cover(string $name): UploadedFile

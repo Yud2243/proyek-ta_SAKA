@@ -35,6 +35,16 @@
                 </span>
                 <span class="font-bold text-sky-700" aria-hidden="true">→</span>
             </a>
+            @if($site->servicePage() && auth()->user()->hasWebsitePermission($site, 'read_service'))
+                <a href="{{ route('sites.services.index', ['site' => $site]) }}" class="ui-site-action ui-site-action-primary">
+                    <span class="ui-monogram" aria-hidden="true">▦</span>
+                    <span class="flex-1">
+                        <span class="block font-extrabold text-slate-900">Kelola Layanan</span>
+                        <span class="mt-1.5 block text-sm leading-5 text-slate-600">Tambah layanan untuk halaman Layanan.</span>
+                    </span>
+                    <span class="font-bold text-sky-700" aria-hidden="true">→</span>
+                </a>
+            @endif
         @endif
         @if($publicUrl)
             <a href="{{ $publicUrl }}" target="_blank" rel="noopener noreferrer" class="ui-site-action">

@@ -21,10 +21,18 @@ for (const [directory, domain, name, products, catalog, blog, stylesheet = '/ass
       if (path.dirname(staging) === os.tmpdir() && /^saka-static-[a-z0-9]+$/i.test(path.basename(staging))) fs.rmSync(staging, { recursive: true, force: true });
     });
     const output = path.join(staging, 'dist');
+    const deletedProduct = {
+      'hampers-lebaran': 'hampers-custom',
+      'parcel-lebaran': 'parcel-premium',
+      'goodebag-custom': 'goodie-bag-seminar-kanvas',
+      'souvenir-wisudaa': 'paket-boneka-wisuda',
+      'website-lebaran': 'hemat',
+    }[directory];
     build(root, { domain, name, products, catalog, blog, stylesheet }, output, {
       version: 1,
       products: { 'saka-produk-uji': { name: 'Produk & Foto', public_price: 59000 } },
       articles: { 'saka-artikel-uji': { title: 'Artikel Uji', content: 'Isi artikel.' } },
+      deletedProducts: [deletedProduct],
     });
     const html = relative => fs.readFileSync(path.join(output, relative), 'utf8');
     assert.match(html(`${products}/saka-produk-uji.html`), /<h1>Produk &amp; Foto<\/h1>/);
@@ -32,6 +40,12 @@ for (const [directory, domain, name, products, catalog, blog, stylesheet = '/ass
     assert.match(html(blog), /\/blog\/saka-artikel-uji/);
     assert.match(html('blog/saka-artikel-uji.html'), /Isi artikel\./);
     assert.match(html('sitemap.xml'), /\/blog\/saka-artikel-uji/);
+    assert.equal(fs.existsSync(path.join(output, products, deletedProduct + '.html')), false);
+    assert.equal(fs.existsSync(path.join(root, products, deletedProduct + '.html')), true);
+    const link = new RegExp('href=["\\x27][^"\\x27]*\\b' + deletedProduct + '(?:\\.html)?["\\x27]', 'i');
+    assert.doesNotMatch(html(catalog), link);
+    assert.doesNotMatch(html('index.html'), link);
+    assert.doesNotMatch(html('sitemap.xml'), new RegExp('/' + products + '/' + deletedProduct + '(?:\\.html)?</loc>'));
   });
 }
 

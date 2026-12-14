@@ -8,6 +8,7 @@ use App\Http\Controllers\SiteController;
 use App\Http\Controllers\SitePreviewController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WebsiteController;
+use App\Http\Controllers\WebsiteServiceController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -37,6 +38,9 @@ Route::middleware('auth')->group(function () {
     Route::resource('products', ProductController::class)->except('show');
     Route::post('/articles/internal-links', [ArticleController::class, 'internalLinks'])->name('articles.internal-links');
     Route::resource('articles', ArticleController::class)->except('show');
+    Route::prefix('sites/{site:slug}')->name('sites.')->scopeBindings()->group(function () {
+        Route::resource('services', WebsiteServiceController::class)->only(['index', 'create', 'store', 'edit', 'update']);
+    });
 
     Route::middleware('role:super_admin')->group(function () {
         Route::resource('websites', WebsiteController::class)->except('show');

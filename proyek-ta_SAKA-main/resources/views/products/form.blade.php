@@ -24,19 +24,9 @@
                     <input class="form-input ui-editor-title" id="name" name="name" value="{{ old('name', $product->name) }}" maxlength="180" required @error('name') aria-invalid="true" aria-describedby="name-error" @enderror>
                 </x-content-field>
                 @if($canUpdatePrice)
-                    <fieldset class="space-y-4 rounded-xl border border-slate-200 p-4">
-                        <legend class="px-1 text-sm font-bold text-slate-900">Harga internal</legend>
-                        <div class="grid gap-4 sm:grid-cols-2">
-                            <x-content-field name="price" label="Harga pokok / internal (Rp)" :required="!$product->exists">
-                                <input class="form-input" type="number" min="0" step="0.01" id="price" name="price" value="{{ old('price', $canViewInternalPrice ? $product->price : '') }}" @required(!$product->exists) @error('price') aria-invalid="true" aria-describedby="price-error" @enderror>
-                            </x-content-field>
-                            <x-content-field name="price_max" label="Batas internal tertinggi (opsional)">
-                                <input class="form-input" type="number" min="0" step="0.01" id="price_max" name="price_max" value="{{ old('price_max', $canViewInternalPrice ? $product->price_max : '') }}" @error('price_max') aria-invalid="true" aria-describedby="price_max-error" @enderror>
-                            </x-content-field>
-                        </div>
-                    </fieldset>
-                    <fieldset class="space-y-4 rounded-xl border border-sky-200 bg-sky-50/40 p-4">
-                        <legend class="px-1 text-sm font-bold text-slate-900">Harga publik website</legend>
+                    <fieldset class="space-y-4 rounded-xl border border-sky-200 bg-sky-50/40 p-4" aria-describedby="website-price-hint">
+                        <legend class="px-1 text-sm font-bold text-slate-900">Harga di website</legend>
+                        <p id="website-price-hint" class="text-sm text-slate-700">Ubah harga di sini untuk memperbarui harga yang dilihat pengunjung website.</p>
                         <div class="grid gap-4 sm:grid-cols-2">
                             <x-content-field name="public_price" label="Harga publik (Rp)">
                                 <input class="form-input" type="number" min="0" step="0.01" id="public_price" name="public_price" value="{{ old('public_price', $product->public_price) }}" @error('public_price') aria-invalid="true" aria-describedby="public_price-error" @enderror>
@@ -45,8 +35,19 @@
                                 <input class="form-input" type="number" min="0" step="0.01" id="public_price_max" name="public_price_max" value="{{ old('public_price_max', $product->public_price_max) }}" @error('public_price_max') aria-invalid="true" aria-describedby="public_price_max-error" @enderror>
                             </x-content-field>
                         </div>
-                        <p class="text-xs text-slate-600">Hanya harga publik yang dapat dikirim ke website; harga internal tidak ikut dipublikasikan.</p>
                     </fieldset>
+                    <details class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" @if(!$product->exists || $errors->hasAny(['price', 'price_max'])) open @endif>
+                        <summary class="ui-disclosure">Harga internal SAKA</summary>
+                        <p class="mt-2 text-xs text-slate-600">Harga pokok untuk catatan di SAKA.</p>
+                        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+                            <x-content-field name="price" label="Harga pokok (Rp)" :required="!$product->exists">
+                                <input class="form-input" type="number" min="0" step="0.01" id="price" name="price" value="{{ old('price', $canViewInternalPrice ? $product->price : '') }}" @required(!$product->exists) @error('price') aria-invalid="true" aria-describedby="price-error" @enderror>
+                            </x-content-field>
+                            <x-content-field name="price_max" label="Batas internal tertinggi (opsional)">
+                                <input class="form-input" type="number" min="0" step="0.01" id="price_max" name="price_max" value="{{ old('price_max', $canViewInternalPrice ? $product->price_max : '') }}" @error('price_max') aria-invalid="true" aria-describedby="price_max-error" @enderror>
+                            </x-content-field>
+                        </div>
+                    </details>
                 @else
                     <p class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">Akses untuk melihat atau mengubah harga belum diberikan.</p>
                 @endif

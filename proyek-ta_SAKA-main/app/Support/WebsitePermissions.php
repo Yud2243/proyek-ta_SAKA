@@ -22,6 +22,10 @@ class WebsitePermissions
         'upload_article_image',
         'publish_catalog',
         'publish_article',
+        'read_service',
+        'create_service',
+        'update_service',
+        'publish_service',
         'view_own_activity',
     ];
 
@@ -43,6 +47,10 @@ class WebsitePermissions
         'upload_article_image' => 'Unggah gambar artikel',
         'publish_catalog' => 'Publikasikan katalog',
         'publish_article' => 'Publikasikan artikel',
+        'read_service' => 'Lihat layanan',
+        'create_service' => 'Tambah layanan',
+        'update_service' => 'Edit layanan',
+        'publish_service' => 'Publikasikan layanan',
         'view_own_activity' => 'Lihat aktivitas sendiri',
     ];
 }

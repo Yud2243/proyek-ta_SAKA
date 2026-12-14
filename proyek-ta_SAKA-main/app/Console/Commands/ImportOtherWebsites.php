@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Website;
+use App\Support\GitHubContentClient;
 use DOMDocument;
 use DOMXPath;
 use Illuminate\Console\Command;
@@ -14,10 +15,10 @@ use Throwable;
 
 class ImportOtherWebsites extends Command
 {
-    protected $signature = 'saka:import-lain {site : goodiebag, wisuda, atau lebaran} {--apply : Simpan ke database lokal}';
+    protected $signature = 'saka:import-lain {site : goodiebag, wisuda, atau lebaran} {--apply : Simpan ke database lokal} {--catalog : Cocokkan katalog publik Goodie Bag}';
     protected $description = 'Impor salinan konten Goodie Bag, Souvenir Wisuda, atau Souvenir Lebaran';
 
-    public function handle(): int
+    public function handle(GitHubContentClient $github): int
     {
         $sites = [
             'goodiebag' => ['dir' => 'goodebag-custom', 'domain' => 'goodiebag.web.id', 'owner' => 'Devaliana04', 'repo' => 'goodebag-custom', 'branch' => 'main', 'products' => 'produk', 'images' => 'assets/images'],
@@ -35,8 +36,16 @@ class ImportOtherWebsites extends Command
         $skipped = [];
         $disk = Storage::disk('public');
         $newFiles = [];
+        $catalogOnly = (bool) $this->option('catalog');
         try {
-            foreach ([$site['products'] => 'products', 'blog' => 'articles'] as $folder => $type) {
+            if ($catalogOnly) {
+                if ($key !== 'goodiebag') {
+                    throw new RuntimeException('Sinkronisasi urutan katalog tersedia untuk Goodie Bag.');
+                }
+                $records['products'] = $this->readGoodieBagCatalog($github, $site, $root);
+            }
+            $directories = $catalogOnly ? [] : [$site['products'] => 'products', 'blog' => 'articles'];
+            foreach ($directories as $folder => $type) {
                 $files = glob($root.'/'.$folder.'/*.html');
                 if (! $files) {
                     throw new RuntimeException("Folder {$folder} tidak ditemukan atau kosong.");
@@ -65,21 +74,39 @@ class ImportOtherWebsites extends Command
                 || ! in_array($db->getConfig('host'), ['127.0.0.1', 'localhost'], true) || $db->getConfig('url')) {
                 throw new RuntimeException('Impor hanya tersedia untuk MySQL lokal.');
             }
-            $counts = $db->transaction(function () use ($site, $key, $records, $disk, &$newFiles) {
+            $counts = $db->transaction(function () use ($site, $key, $records, $disk, $catalogOnly, &$newFiles) {
                 $website = Website::where('domain', $site['domain'])->lockForUpdate()->firstOrFail();
                 $website->repository()->firstOrCreate([], ['owner' => $site['owner'], 'repository' => $site['repo'], 'branch' => $site['branch'], 'product_directory' => $site['products'], 'article_directory' => 'blog', 'image_directory' => $site['images']]);
                 $counts = ['products' => 0, 'articles' => 0, 'duplicate' => 0];
+                $existingCatalogProducts = collect();
+                if ($catalogOnly) {
+                            DB::table('product_website')->where('website_id', $website->id)->update(['catalog_position' => null]);
+                    $existingCatalogProducts = $website->products()->get()->keyBy(
+                        fn ($product) => $this->catalogSlug((string) $product->source_url, $site['domain'])
+                    );
+                }
                 foreach ($records as $type => $items) {
                     $model = $website->{$type}()->getRelated();
                     foreach ($items as $item) {
                         $data = $item['data'];
+                        if ($catalogOnly && ($existing = $existingCatalogProducts->get($data['slug']))) {
+                            $website->products()->updateExistingPivot($existing->id, ['catalog_position' => $item['position']]);
+                            $counts['duplicate']++;
+                            continue;
+                        }
                         if ($model->newQuery()->where('source_url', $data['source_url'])->exists()) {
+                            if ($catalogOnly) {
+                                throw new RuntimeException('Alamat produk sudah tercatat di luar website Goodie Bag.');
+                            }
                             $counts['duplicate']++;
                             continue;
                         }
                         if ($model->newQuery()->where('slug', $data['slug'])->exists()) {
                             $data['slug'] = $key.'-'.$data['slug'];
                             if ($model->newQuery()->where('slug', $data['slug'])->exists()) {
+                                if ($catalogOnly) {
+                                    throw new RuntimeException('Nama URL produk di SAKA sudah digunakan.');
+                                }
                                 $counts['duplicate']++;
                                 continue;
                             }
@@ -94,13 +121,15 @@ class ImportOtherWebsites extends Command
                             }
                             $data['cover_image'] = $path;
                         }
-                        $website->{$type}()->create($data);
+                        $website->{$type}()->create($data, $catalogOnly ? ['catalog_position' => $item['position']] : []);
                         $counts[$type]++;
                     }
                 }
                 return $counts;
             });
-            $this->info("Tersimpan: {$counts['products']} produk, {$counts['articles']} artikel; {$counts['duplicate']} duplikat dilewati.");
+            $this->info($catalogOnly
+                ? count($records['products'])." kartu dicocokkan. {$counts['products']} produk baru, {$counts['duplicate']} produk lama."
+                : "Tersimpan: {$counts['products']} produk, {$counts['articles']} artikel; {$counts['duplicate']} duplikat dilewati.");
             return self::SUCCESS;
         } catch (Throwable $e) {
             if ($newFiles) {
@@ -111,10 +140,76 @@ class ImportOtherWebsites extends Command
         }
     }
 
-    private function parsePage(string $root, string $folder, string $file, string $type, array $site, string $key): array
+    private function readGoodieBagCatalog(GitHubContentClient $github, array $site, string $root): array
+    {
+        $website = Website::where('domain', $site['domain'])->firstOrFail();
+        $repo = $website->repository;
+        if (! $repo || strcasecmp($repo->owner, $site['owner']) !== 0
+            || strcasecmp($repo->repository, $site['repo']) !== 0 || $repo->branch !== $site['branch']) {
+            throw new RuntimeException('Repository Goodie Bag belum dikonfigurasi dengan benar.');
+        }
+        $index = $github->readFile($repo, 'produk/index.html');
+        if (! $index) {
+            throw new RuntimeException('Katalog Goodie Bag tidak ditemukan di GitHub.');
+        }
+        $doc = new DOMDocument;
+        $doc->loadHTML('<?xml encoding="UTF-8">'.$index['content'], LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($doc);
+        $cards = $xpath->query('//main//article[contains(concat(" ", normalize-space(@class), " "), " package-card ")]');
+        if (! $cards->length) {
+            throw new RuntimeException('Kartu katalog Goodie Bag tidak ditemukan.');
+        }
+        $existing = $website->products()->pluck('products.source_url')->map(
+            fn ($url) => $this->catalogSlug((string) $url, $site['domain'])
+        );
+        $records = [];
+        foreach ($cards as $card) {
+            $slug = null;
+            foreach ($xpath->query('.//a[@href]/@href', $card) as $href) {
+                $slug = $this->catalogSlug($href->value, $site['domain']);
+                if ($slug) {
+                    break;
+                }
+            }
+            if (! $slug || isset($records[$slug])) {
+                throw new RuntimeException('Ada kartu katalog tanpa tautan produk yang unik.');
+            }
+            $path = 'produk/'.$slug.'.html';
+            $sourceUrl = 'https://'.$site['domain'].'/produk/'.$slug;
+            $record = ['data' => ['slug' => $slug, 'source_url' => $sourceUrl], 'cover' => null];
+            if (! $existing->contains($slug)) {
+                $page = $github->readFile($repo, $path);
+                if (! $page) {
+                    throw new RuntimeException("Halaman {$path} tidak ditemukan.");
+                }
+                $record = $this->parsePage($root, 'produk', $path, 'products', $site, 'goodiebag', $page['content']);
+                if ($this->catalogSlug($record['data']['source_url'], $site['domain']) !== $slug) {
+                    throw new RuntimeException("Alamat kanonis {$path} merujuk ke produk yang berbeda.");
+                }
+                $record['data']['source_url'] = $sourceUrl;
+            }
+            $record['position'] = count($records) + 1;
+            $records[$slug] = $record;
+        }
+
+        return array_values($records);
+    }
+
+    private function catalogSlug(string $url, string $domain): ?string
+    {
+        $parts = parse_url($url) ?: [];
+        if (isset($parts['host']) && ! in_array(strtolower($parts['host']), [$domain, 'www.'.$domain], true)) {
+            return null;
+        }
+
+        return preg_match('~^/produk/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\.html)?/?$~D', $parts['path'] ?? '', $matches)
+            && ! in_array($matches[1], ['index', 'produk'], true) ? $matches[1] : null;
+    }
+
+    private function parsePage(string $root, string $folder, string $file, string $type, array $site, string $key, ?string $catalogHtml = null): array
     {
         $slug = pathinfo($file, PATHINFO_FILENAME);
-        $html = file_get_contents($file);
+        $html = $catalogHtml ?? file_get_contents($file);
         if ($html === false || ! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug)) {
             throw new RuntimeException('Nama halaman tidak valid.');
         }
@@ -152,10 +247,10 @@ class ImportOtherWebsites extends Command
                     if ($price !== null) break;
                 }
             }
-            if ($price === null || $price <= 0) {
+            if (($price === null || $price <= 0) && $catalogHtml === null) {
                 throw new RuntimeException('Harga belum jelas.');
             }
-            $data += ['name' => $title, 'price' => $price, 'description' => $description];
+            $data += ['name' => $title, 'price' => $price ?? 0, 'description' => $description];
         } else {
             $query = match ($key) {
                 'goodiebag' => '//main//*[contains(concat(" ",normalize-space(@class)," ")," content-body ") or contains(concat(" ",normalize-space(@class)," ")," article-content ")]',

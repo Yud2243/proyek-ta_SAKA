@@ -170,7 +170,7 @@ class ArticleController extends Controller
             }
         } elseif ($article->source_url && ! $souvenir) {
             try {
-                $commit = $onlineCreate->changeManaged($article, $request->user(), $publication, $request->file('cover_image'), $websiteIds);
+                $commit = $onlineCreate->changeManaged($article, $request->user(), $publication, $request->file('cover_image'), $websiteIds)['commit_sha'] ?? null;
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
@@ -208,7 +208,7 @@ class ArticleController extends Controller
             }
         } elseif ($article->source_url && ! $souvenir) {
             try {
-                $commit = $onlineCreate->changeManaged($article, $request->user(), null, null);
+                $commit = $onlineCreate->changeManaged($article, $request->user(), null, null)['commit_sha'] ?? null;
             } catch (DomainException $error) {
                 return back()->withErrors(['delete' => $error->getMessage()]);
             }

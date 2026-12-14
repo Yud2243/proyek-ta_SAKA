@@ -28,23 +28,32 @@ class ProductController extends Controller
         abort_if($selectedWebsite && ! $websites->contains('id', $selectedWebsite->id), 403);
         $canViewInternalPrice = $request->user()->isSuperAdmin()
             || ($selectedWebsite && $request->user()->hasWebsitePermission($selectedWebsite, 'view_internal_price'));
+        $sourceCatalogUrl = $selectedWebsite?->sourceCatalogUrl();
 
         $products = Product::query()
             ->with('websites')
-            ->when($selectedWebsite, fn ($query) => $query->whereHas('websites', fn ($sites) => $sites->whereKey($selectedWebsite->id)))
+            ->when($sourceCatalogUrl, fn ($query) => $query
+                ->select('products.*')
+                ->join('product_website as catalog', 'catalog.product_id', '=', 'products.id')
+                ->where('catalog.website_id', $selectedWebsite->id)
+                ->where(fn ($catalog) => $catalog->whereNotNull('catalog.catalog_position')
+                    ->orWhere(fn ($drafts) => $drafts->whereNull('products.source_url')->where('products.status', 'draft')))
+                ->orderByRaw('catalog.catalog_position IS NULL')
+                ->orderBy('catalog.catalog_position'))
+            ->when($selectedWebsite && ! $sourceCatalogUrl, fn ($query) => $query->whereHas('websites', fn ($sites) => $sites->whereKey($selectedWebsite->id)))
             ->when(! $selectedWebsite && ! $request->user()->isSuperAdmin(), fn ($query) => $query->whereHas('websites', fn ($sites) => $sites->whereKey($websites->modelKeys())))
             ->when(! $request->user()->isSuperAdmin(), fn ($query) => $query->whereDoesntHave(
                 'websites',
                 fn ($sites) => $sites->whereNotIn('websites.id', $websites->modelKeys())
             ))
-            ->latest()
+            ->latest('products.created_at')
             ->paginate(10)
-            ->withQueryString();
+            ->appends($request->except('show'));
 
         $canCreateProduct = $request->user()->isSuperAdmin()
             || $websites->contains(fn (Website $website) => $request->user()->hasWebsitePermission($website, 'create_product'));
 
-        return view('products.index', compact('products', 'websites', 'selectedWebsite', 'canViewInternalPrice', 'canCreateProduct'));
+        return view('products.index', compact('products', 'websites', 'selectedWebsite', 'canViewInternalPrice', 'canCreateProduct', 'sourceCatalogUrl'));
     }
 
     public function create(Request $request)
@@ -80,7 +89,7 @@ class ProductController extends Controller
             $this->authorizeWebsitePermission('publish_catalog', $websiteIds);
         }
         $commit = null;
-        $target = $data['status'] === 'published' ? SouvenirContentCreate::target($websiteIds) : null;
+        $target = $data['status'] === 'published' ? SouvenirContentCreate::productTarget($websiteIds) : null;
         if ($target) {
             if (count($websiteIds) !== 1) return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
             try {
@@ -91,14 +100,15 @@ class ProductController extends Controller
             }
         }
         $data += $this->coverAttributes($request, 'products');
-        DB::transaction(function () use ($data, $websiteIds) {
+        DB::transaction(function () use ($data, $websiteIds, $target) {
             $product = Product::create($data);
             $product->websites()->sync($websiteIds);
+            $this->appendToSourceCatalog($product, $target);
             $this->recordActivity('create', $product, "Menambahkan produk {$product->name}.");
         });
 
-        return redirect()->route('products.index', $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
-            ->with('success', $commit ? 'Produk disimpan dan dikirim ke GitHub. Deployment website belum diverifikasi.' : 'Produk ditambahkan di SAKA. Website online belum berubah.');
+        return redirect()->route('products.index', $this->catalogParams($selectedWebsite))
+            ->with('success', $commit ? 'Produk disimpan dan dikirim ke GitHub. Deployment website belum diverifikasi.' : 'Produk ditambahkan di SAKA.');
     }
 
     public function edit(Request $request, Product $product)
@@ -137,6 +147,8 @@ class ProductController extends Controller
             $this->authorizeWebsitePermission('publish_catalog', $websiteIds);
         }
         $commit = null;
+        $target = null;
+        $sourceMatched = false;
         $souvenir = $product->websites->firstWhere('domain', 'souvenirpernikahan.web.id');
         if ($souvenir && $product->source_url && $product->status === 'published') {
             if ($product->websites->count() !== 1 || count($websiteIds) !== 1 || (int) $websiteIds[0] !== $souvenir->id) {
@@ -149,7 +161,7 @@ class ProductController extends Controller
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
         } elseif (! $product->source_url && $data['status'] === 'published') {
-            $target = SouvenirContentCreate::target($websiteIds, false);
+            $target = SouvenirContentCreate::productTarget($websiteIds);
             if ($target) {
                 if (count($websiteIds) !== 1) {
                     return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
@@ -163,24 +175,31 @@ class ProductController extends Controller
             }
         } elseif ($product->source_url && ! $souvenir) {
             try {
-                $commit = $onlineCreate->changeManaged($product, $request->user(), $data, $request->file('cover_image'), $websiteIds);
+                $result = $onlineCreate->changeManaged($product, $request->user(), $data, $request->file('cover_image'), $websiteIds);
+                $commit = $result['commit_sha'] ?? null;
+                $sourceMatched = $result !== null && $commit === null;
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
         }
         $data += $this->coverAttributes($request, 'products');
-        DB::transaction(function () use ($product, $data, $websiteIds, $selectedWebsite) {
+        DB::transaction(function () use ($product, $data, $websiteIds, $selectedWebsite, $target) {
             $product->update($data);
             if (! $selectedWebsite) {
                 $product->websites()->sync($websiteIds);
             }
+            $this->appendToSourceCatalog($product, $target);
             $this->recordActivity('update', $product, "Memperbarui produk {$product->name}.");
         });
 
-        return redirect()->route('products.index', $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
-            ->with('success', $commit
-                ? 'Produk diperbarui di SAKA dan dikirim ke GitHub. Perubahan website menunggu deployment dan belum diverifikasi.'
-                : 'Produk disimpan di SAKA. Tidak ada perubahan publik yang dikirim.');
+        $message = match (true) {
+            $commit !== null => 'Produk diperbarui di SAKA dan dikirim ke GitHub. Perubahan website menunggu deployment dan belum diverifikasi.',
+            $sourceMatched => 'Produk tersimpan. Data publik sudah sesuai dengan versi di GitHub.',
+            default => 'Produk tersimpan di SAKA.',
+        };
+
+        return redirect()->route('products.index', $this->catalogParams($selectedWebsite, $product))
+            ->with('success', $message);
     }
 
     public function destroy(Request $request, Product $product, SouvenirProductDeletion $onlineDeletion, SouvenirContentCreate $onlineCreate)
@@ -189,6 +208,7 @@ class ProductController extends Controller
         $selectedWebsite = $this->selectedWebsite($request, $websites);
         $this->ensureContentAccess($product, $websites, $selectedWebsite);
         $this->authorizeWebsitePermission('delete_product', $product->websites->modelKeys());
+        $alreadyRequested = false;
         $souvenir = $product->websites->firstWhere('domain', 'souvenirpernikahan.web.id');
         if ($souvenir && $product->source_url) {
             if ($product->websites->count() !== 1) {
@@ -202,7 +222,9 @@ class ProductController extends Controller
             }
         } elseif ($product->source_url && ! $souvenir) {
             try {
-                $commit = $onlineCreate->changeManaged($product, $request->user(), null, null);
+                $result = $onlineCreate->changeManaged($product, $request->user(), null, null);
+                $commit = $result['commit_sha'] ?? null;
+                $alreadyRequested = $result !== null && $commit === null;
             } catch (DomainException $error) {
                 return back()->withErrors(['delete' => $error->getMessage()]);
             }
@@ -214,9 +236,20 @@ class ProductController extends Controller
 
         $response = $selectedWebsite ? redirect()->route('products.index', ['website' => $selectedWebsite->id]) : back();
 
-        return $response->with('success', isset($commit)
+        return $response->with('success', isset($commit) || $alreadyRequested
             ? 'Produk dihapus dari SAKA dan permintaan dikirim ke GitHub. Perubahan website menunggu deployment dan belum diverifikasi.'
             : 'Produk berhasil dihapus dari SAKA. Website online tidak berubah.');
+    }
+
+    private function appendToSourceCatalog(Product $product, ?Website $site): void
+    {
+        if (! $site?->sourceCatalogUrl()) {
+            return;
+        }
+
+        Website::query()->lockForUpdate()->findOrFail($site->id);
+        $lastPosition = DB::table('product_website')->where('website_id', $site->id)->max('catalog_position');
+        $product->websites()->updateExistingPivot($site->id, ['catalog_position' => ((int) $lastPosition) + 1]);
     }
 
     private function data(Request $request, ?Product $product = null): array
@@ -288,6 +321,20 @@ class ProductController extends Controller
         if ($request->hasFile('cover_image') || $request->hasFile('images')) {
             $this->authorizeWebsitePermission('upload_product_image', $websiteIds);
         }
+    }
+
+    private function catalogParams(?Website $site, ?Product $product = null): array
+    {
+        if (! $site) {
+            return [];
+        }
+
+        if ($site->sourceCatalogUrl() && $product && $product->source_url
+            && ! $site->products()->whereKey($product->id)->wherePivotNotNull('catalog_position')->exists()) {
+            return [];
+        }
+
+        return ['website' => $site->id];
     }
 
     private function uniqueSlug(string $value, ?int $ignore = null): string

@@ -32,7 +32,7 @@ class ImportedProductPage
             if ($maximum > $minimum) {
                 $price .= ' – '.$this->formatPrice($maximum);
             }
-            $after = $this->updateSummary($after, 'price', '<strong>Harga</strong> '.$price);
+            $after = $this->updatePrice($after, $domain, $price);
         }
         if (isset($changes['image'])) {
             $after = preg_replace_callback('~<img\b[^>]*>~i', function (array $match) use ($changes) {
@@ -126,11 +126,45 @@ class ImportedProductPage
         return $changed;
     }
 
+    private function updatePrice(string $main, string $domain, string $price): string
+    {
+        $class = match ($domain) {
+            'hamperslebaran.biz.id' => 'hl-product-price',
+            'parcellebaran.web.id' => 'product-current-price',
+            'souvenirwisuda.web.id' => 'price',
+            'souvenirlebaran.web.id' => 'lb-card-price',
+            default => null,
+        };
+
+        if ($class !== null) {
+            $pattern = '~(<(p|div|span)\b[^>]*\sclass=(["\'])(?:[^"\']*\s)?'.$class.'(?:\s[^"\']*)?\3[^>]*>)(.*?)(</\2\s*>)~is';
+            $main = preg_replace_callback($pattern, function (array $match) use ($price) {
+                $amount = 'Rp(?:\s|&nbsp;)*[0-9][0-9.,]*';
+                $value = preg_replace_callback('~'.$amount.'(?:\s*[-–—]\s*(?:Rp\s*)?[0-9][0-9.,]*)?~iu', fn () => $price, $match[4], 1, $replaced);
+                if (! $replaced) {
+                    throw new DomainException('Format harga asli tidak dikenali di halaman produk.');
+                }
+
+                return $match[1].$value.$match[5];
+            }, $main, 1, $native);
+            if ($native) {
+                return preg_replace($this->summaryPattern('price'), '', $main);
+            }
+        }
+
+        return $this->updateSummary($main, 'price', '<strong>Harga</strong> '.$price);
+    }
+
+    private function summaryPattern(string $field): string
+    {
+        return '~<p\b[^>]*\sdata-saka-product-'.$field.'=""[^>]*>.*?</p\s*>~is';
+    }
+
     private function updateSummary(string $main, string $field, string $content): string
     {
         $marker = 'data-saka-product-'.$field;
         $summary = '<p '.$marker.'="" style="margin:0 0 1rem">'.$content.'</p>';
-        $pattern = '~<p\b[^>]*\s'.$marker.'=""[^>]*>.*?</p\s*>~is';
+        $pattern = $this->summaryPattern($field);
         if (preg_match($pattern, $main)) {
             return preg_replace_callback($pattern, fn () => $summary, $main, 1);
         }

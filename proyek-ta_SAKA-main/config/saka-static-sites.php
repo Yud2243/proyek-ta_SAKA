@@ -16,6 +16,8 @@ return [
         'name' => 'Goodie Bag', 'products' => 'produk', 'catalog' => 'produk/index.html', 'blog' => 'blog/index.html',
         'stylesheet' => '/assets/css/style.css',
         'legacy_article_edits' => true,
+        'services' => 'layanan.html',
+        'use_source_catalog' => true,
     ],
     'souvenirwisuda.web.id' => [
         'owner' => 'napis115', 'repository' => 'souvenir-wisudaa', 'branch' => 'master',

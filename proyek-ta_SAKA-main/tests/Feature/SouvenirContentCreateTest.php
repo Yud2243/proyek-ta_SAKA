@@ -86,6 +86,52 @@ class SouvenirContentCreateTest extends TestCase
         $this->assertDatabaseMissing('products', ['id' => $product->id]);
     }
 
+    public function test_imported_hampers_edits_the_native_price_and_requires_deployed_deletion_support(): void
+    {
+        config(['services.github.site_tokens' => ['hamperslebaran.biz.id' => 'hampers-test-token']]);
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']));
+        $site = Website::create(['name' => 'Hampers', 'slug' => 'hampers', 'domain' => 'hamperslebaran.biz.id', 'api_key' => 'key', 'is_active' => true]);
+        $site->repository()->create(['owner' => 'laudyaregina32-art', 'repository' => 'hampers-lebaran', 'branch' => 'main', 'product_directory' => 'paket', 'article_directory' => 'blog']);
+        $product = Product::create(['name' => 'Hampers Custom', 'slug' => 'hampers-custom', 'price' => 1,
+            'public_price' => 550000, 'status' => 'published', 'source_url' => 'https://hamperslebaran.biz.id/paket/hampers-custom']);
+        $product->websites()->attach($site);
+        $page = '<main><h1>Hampers Custom</h1><p data-saka-product-price="">Rp 550.000</p><p class="hl-product-price">Mulai Rp 300.000</p></main>';
+        $manifest = '{"version":1,"products":{},"articles":{}}';
+        $builder = '';
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use (&$page, &$manifest, &$builder) {
+            $path = explode('/contents/', parse_url($request->url(), PHP_URL_PATH), 2)[1];
+            if ($request->method() === 'PUT') {
+                $this->assertSame('existing-file', $request['sha']);
+                $this->assertContains($path, ['paket/hampers-custom.html', 'saka-created-content.json']);
+                if ($path === 'paket/hampers-custom.html') $page = base64_decode($request['content']);
+                else $manifest = base64_decode($request['content']);
+
+                return Http::response(['commit' => ['sha' => 'commit']]);
+            }
+            $body = match ($path) {
+                'paket/hampers-custom.html' => $page,
+                'saka-created-content.json' => $manifest,
+                'scripts/saka-static-content.cjs' => $builder,
+                'vercel.json' => '{"buildCommand":"node scripts/saka-static-content.cjs","outputDirectory":"saka-dist"}',
+            };
+
+            return Http::response(['type' => 'file', 'sha' => 'existing-file', 'content' => base64_encode($body)]);
+        });
+
+        $this->put(route('products.update', $product), ['name' => $product->name, 'price' => 1, 'public_price' => 550000,
+            'status' => 'published', 'website_ids' => [$site->id]])->assertSessionHasNoErrors();
+        $this->assertStringContainsString('class="hl-product-price">Mulai Rp 550.000', $page);
+        $this->assertStringNotContainsString('data-saka-product-price', $page);
+
+        $this->delete(route('products.destroy', $product))->assertSessionHasErrors('delete');
+        $this->assertModelExists($product);
+        $builder = 'const removed = manifest.deletedProducts ?? [];';
+        $this->delete(route('products.destroy', $product))->assertSessionHasNoErrors();
+        $this->assertSame(['hampers-custom'], json_decode($manifest, true)['deletedProducts']);
+        $this->assertModelMissing($product);
+    }
+
     public function test_editing_an_imported_goodie_bag_article_sends_the_changed_fields_to_github(): void
     {
         config(['services.github.site_tokens' => ['goodiebag.web.id' => 'goodiebag-test-token']]);
@@ -165,8 +211,20 @@ class SouvenirContentCreateTest extends TestCase
         $this->assertStringNotContainsString('12345', $page);
         $this->assertSame('60000.00', $product->refresh()->public_price);
 
-        $this->put(route('products.update', $product), $form)->assertSessionHasNoErrors();
+        $this->put(route('products.update', $product), $form)->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Produk tersimpan. Data publik sudah sesuai dengan versi di GitHub.');
         $this->assertCount(1, Http::recorded(fn (Request $request) => $request->method() === 'PUT'));
+
+        $this->get(route('products.edit', $product))->assertOk()
+            ->assertSeeInOrder(['id="public_price"', 'Harga internal SAKA', 'id="price"'], false);
+        $form['public_price'] = 65000;
+        $this->put(route('products.update', $product), $form)->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($message) => str_contains($message, 'dikirim ke GitHub'));
+
+        $this->assertStringContainsString('Rp 65.000', $page);
+        $this->assertStringNotContainsString('Rp 60.000', $page);
+        $this->assertSame('65000.00', $product->refresh()->public_price);
+        $this->assertCount(2, Http::recorded(fn (Request $request) => $request->method() === 'PUT'));
     }
 
     private function fixture(): Website

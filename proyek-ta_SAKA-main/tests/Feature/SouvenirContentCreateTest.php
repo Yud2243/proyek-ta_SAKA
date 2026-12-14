@@ -167,6 +167,52 @@ class SouvenirContentCreateTest extends TestCase
         Http::assertSent(fn (Request $request) => $request->method() === 'PUT');
     }
 
+    public function test_lebaran_article_edits_and_removals_reach_the_original_repo(): void
+    {
+        config(['services.github.site_tokens' => ['souvenirlebaran.web.id' => 'lebaran-test-token']]);
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']));
+        $site = Website::create(['name' => 'Lebaran', 'slug' => 'lebaran', 'domain' => 'souvenirlebaran.web.id', 'api_key' => 'key', 'is_active' => true]);
+        $site->repository()->create(['owner' => 'samidgtg101', 'repository' => 'website-lebaran', 'branch' => 'main', 'product_directory' => 'paket', 'article_directory' => 'blog']);
+        $article = $site->articles()->create([
+            'slug' => 'artikel-untuk-lebaran', 'title' => 'Judul lama', 'content' => 'Isi asli.',
+            'status' => 'published', 'source_url' => 'https://souvenirlebaran.web.id/blog/artikel-untuk-lebaran',
+        ]);
+        $manifest = '{"version":1,"products":{},"articles":{}}';
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use (&$manifest) {
+            $this->assertTrue($request->hasHeader('Authorization', 'Bearer lebaran-test-token'));
+            $path = explode('/contents/', parse_url($request->url(), PHP_URL_PATH), 2)[1];
+            if ($request->method() === 'PUT') {
+                $this->assertSame('saka-created-content.json', $path);
+                $this->assertSame('existing-file', $request['sha']);
+                $manifest = base64_decode($request['content']);
+
+                return Http::response(['commit' => ['sha' => 'commit']]);
+            }
+            $content = match ($path) {
+                'saka-created-content.json' => $manifest,
+                'scripts/saka-static-content.cjs' => 'const deleted = manifest.deletedArticles;',
+                'scripts/saka-legacy-article.cjs' => 'function editArticle() {}',
+                'blog/artikel-untuk-lebaran.html' => '<main><h1>Judul lama</h1><article class="lb-article-body"><p>Isi asli.</p></article></main>',
+                'vercel.json' => '{"buildCommand":"node scripts/saka-static-content.cjs","outputDirectory":"saka-dist"}',
+            };
+
+            return Http::response(['type' => 'file', 'sha' => 'existing-file', 'content' => base64_encode($content)]);
+        });
+
+        $this->put(route('articles.update', $article), [
+            'title' => 'Judul baru di website', 'content' => 'Isi asli.', 'status' => 'published', 'website_ids' => [$site->id],
+        ])->assertSessionHasNoErrors()->assertSessionHas('success', fn ($message) => str_contains($message, 'dikirim ke GitHub'));
+        $edit = json_decode($manifest, true)['articleEdits'][$article->slug];
+        $this->assertSame(['title' => 'Judul baru di website'], $edit);
+
+        $this->delete(route('articles.destroy', $article))->assertSessionHasNoErrors();
+        $data = json_decode($manifest, true);
+        $this->assertSame([$article->slug], $data['deletedArticles']);
+        $this->assertArrayNotHasKey($article->slug, $data['articleEdits']);
+        $this->assertModelMissing($article);
+    }
+
     public function test_imported_product_sends_saved_public_price_to_its_original_page(): void
     {
         config(['services.github.site_tokens' => ['goodiebag.web.id' => 'goodiebag-test-token']]);

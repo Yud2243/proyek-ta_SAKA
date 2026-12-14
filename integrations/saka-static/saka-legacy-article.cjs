@@ -1,5 +1,9 @@
 'use strict';
 
+const { renderArticleLinks } = require('./saka-article-links.cjs');
+const bodyClasses = new Set(['article-content', 'content-body', 'article-body', 'hl-article-body', 'lb-article-body', 'prose']);
+const cardClasses = new Set(['blog-card', 'article-card', 'hl-blog-card', 'hl-card', 'card-wd', 'lb-blog-card', 'lb-card']);
+
 const getAttribute = (tag, name) => tag.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`, 'i'))?.[2];
 
 function setAttribute(tag, name, value, escape) {
@@ -7,26 +11,52 @@ function setAttribute(tag, name, value, escape) {
   return tag.replace(attribute, (_, prefix) => `${prefix}"${escape(value)}"`);
 }
 
-function replaceBody(html, content, escape) {
-  const start = /<div\b[^>]*>/gi;
-  let opening;
-  while ((opening = start.exec(html))) {
-    const classes = getAttribute(opening[0], 'class')?.split(/\s+/) ?? [];
-    if (!classes.includes('article-content') && !classes.includes('content-body')) continue;
-
-    const tags = /<(\/?)div\b[^>]*>/gi;
-    tags.lastIndex = start.lastIndex;
-    let depth = 1;
-    let tag;
-    while ((tag = tags.exec(html))) {
-      depth += tag[1] ? -1 : 1;
-      if (depth === 0) {
-        return html.slice(0, start.lastIndex) + `<div style="white-space:pre-wrap">${escape(content)}</div>` + html.slice(tag.index);
-      }
-    }
-    break;
+function endTag(html, name, offset) {
+  const tags = new RegExp('<(\\/?)(?:' + name + ')\\b[^>]*>', 'gi');
+  tags.lastIndex = offset;
+  let depth = 1;
+  let tag;
+  while ((tag = tags.exec(html))) {
+    depth += tag[1] ? -1 : 1;
+    if (depth === 0) return tag;
   }
+  return null;
+}
+
+function replaceBody(html, edit, domain, escape) {
+  const tags = /<(div|article)\b[^>]*>/gi;
+  let opening;
+  while ((opening = tags.exec(html))) {
+    const classes = getAttribute(opening[0], 'class')?.split(/\s+/) ?? [];
+    if (!classes.some(name => bodyClasses.has(name))) continue;
+    const closing = endTag(html, opening[1], tags.lastIndex);
+    if (!closing) break;
+    const previous = html.slice(tags.lastIndex, closing.index);
+    const hero = previous.match(/^\s*<figure\b[^>]*>[\s\S]*?<\/figure\s*>/i)?.[0]
+      ?? previous.match(/^[\s\S]*?<\/h1\s*>(?:(?!<h[2-4]\b)[\s\S]){0,6000}?<img\b[^>]*>/i)?.[0]
+      ?? previous.match(/^[\s\S]*?<\/h1\s*>/i)?.[0] ?? '';
+    const { body, related } = renderArticleLinks(edit.content, edit.internal_links, domain, escape);
+    return html.slice(0, tags.lastIndex) + hero + '<div style="white-space:pre-wrap">' + body + '</div>' + related + html.slice(closing.index);
+  }
+
   throw new Error('Article body is missing or unbalanced');
+}
+
+function replaceCover(html, image, title, escape) {
+  const heading = /<\/h1\s*>/i.exec(html);
+  if (!heading) throw new Error('Article heading is missing');
+  const offset = heading.index + heading[0].length;
+  const after = html.slice(offset);
+  const figureImage = /(<figure\b[^>]*>(?:(?!<\/figure>)[\s\S])*?)(<img\b[^>]*>)/i.exec(after);
+  const priorityImage = /()(<img\b[^>]*fetchpriority=["']high["'][^>]*>)/i.exec(after);
+  const cover = figureImage && (!priorityImage || figureImage.index <= priorityImage.index) ? figureImage : priorityImage;
+  if (cover) {
+    const start = cover.index + cover[1].length;
+    const previous = cover[2].replace(/\s(?:srcset|sizes)\s*=\s*(["'])[^"']*\1/gi, '');
+    return html.slice(0, offset + start) + setAttribute(previous, 'src', image, escape) + after.slice(start + cover[2].length);
+  }
+  const figure = '<figure><img src="' + escape(image) + '" alt="' + escape(title ?? '') + '" style="max-width:100%;height:auto"></figure>';
+  return html.slice(0, offset) + figure + after;
 }
 
 function editArticle(html, edit, domain, escape) {
@@ -36,13 +66,9 @@ function editArticle(html, edit, domain, escape) {
     if (!heading.test(html)) throw new Error('Article heading is missing');
     html = html.replace(heading, (_, open, close) => open + escape(title) + close);
   }
-  if (content !== undefined) html = replaceBody(html, content, escape);
+  if (content !== undefined) html = replaceBody(html, edit, domain, escape);
   if (meta_title !== undefined) html = html.replace(/(<title\b[^>]*>)[\s\S]*?(<\/title\s*>)/i, (_, open, close) => open + escape(meta_title || title) + close);
-  if (image !== undefined) {
-    const cover = /(<figure\b[^>]*class=["'][^"']*\barticle-featured-box\b[^"']*["'][^>]*>(?:(?!<\/figure>)[\s\S])*?)(<img\b[^>]*>)/i;
-    if (!cover.test(html)) throw new Error('Article cover is missing');
-    html = html.replace(cover, (_, start, tag) => start + setAttribute(tag, 'src', image, escape));
-  }
+  if (image !== undefined) html = replaceCover(html, image, title, escape);
   const imageUrl = image === undefined ? undefined : `https://${domain}${image}`;
   const social = {
     description: meta_description ?? excerpt,
@@ -75,19 +101,44 @@ function editArticle(html, edit, domain, escape) {
   });
 }
 
-function editArticleCards(html, edits, escape) {
-  return html.replace(/<article\b[^>]*class=["'][^"']*\bblog-card\b[^"']*["'][^>]*>[\s\S]*?<\/article\s*>/gi, card => {
-    const slug = card.match(/href=["']\/blog\/([a-z0-9-]+)(?:\.html)?\/?["']/i)?.[1];
-    if (!slug || !Object.hasOwn(edits, slug)) return card;
+function editArticleCards(html, edits, escape, site, relative) {
+  const tags = /<(article|div|a)\b[^>]*>/gi;
+  let opening;
+  let offset = 0;
+  let result = '';
+  while ((opening = tags.exec(html))) {
+    const classes = getAttribute(opening[0], 'class')?.split(/\s+/) ?? [];
+    if (!classes.some(name => cardClasses.has(name))) continue;
+    const closing = endTag(html, opening[1], tags.lastIndex);
+    if (!closing) continue;
+    const end = closing.index + closing[0].length;
+    let card = html.slice(opening.index, end);
+    const targets = [...card.matchAll(/\bhref\s*=\s*(["'])(.*?)\1/gi)].map(match => {
+      try {
+        const url = new URL(match[2], 'https://' + site.domain + '/' + relative);
+        if (url.protocol === 'https:' && url.hostname.replace(/^www\./, '') === site.domain) {
+          return url.pathname.match(/^\/blog\/([a-z0-9-]+)(?:\.html)?\/?$/i)?.[1];
+        }
+      } catch { return undefined; }
+    }).filter(Boolean);
+    const slug = targets.find(target => Object.hasOwn(edits, target));
+    if (!slug || new Set(targets).size !== 1) continue;
     const { title, excerpt, image } = edits[slug];
     if (title !== undefined) {
-      card = card.replace(/(<h2\b[^>]*class=["'][^"']*\bblog-card-title\b[^"']*["'][^>]*>\s*<a\b[^>]*>)[\s\S]*?(<\/a>\s*<\/h2>)/i, (_, open, close) => open + escape(title) + close);
+      card = card.replace(/(<h([2-4])\b[^>]*>)([\s\S]*?)(<\/h\2\s*>)/i, (_, open, level, text, close) => {
+        const link = text.trim().match(/^(<a\b[^>]*>)[\s\S]*?(<\/a\s*>)$/i);
+        const label = link ? link[1] + escape(title) + link[2] : escape(title);
+        return open + label + close;
+      });
       card = card.replace(/<a\b[^>]*aria-label=["'][^"']*["'][^>]*>/i, tag => setAttribute(tag, 'aria-label', title, escape));
     }
-    if (excerpt !== undefined) card = card.replace(/(<p\b[^>]*class=["'][^"']*\bblog-card-excerpt\b[^"']*["'][^>]*>)[\s\S]*?(<\/p>)/i, (_, open, close) => open + escape(excerpt) + close);
+    if (excerpt !== undefined) card = card.replace(/(<p\b[^>]*>)[\s\S]*?(<\/p>)/i, (_, open, close) => open + escape(excerpt) + close);
     if (image !== undefined) card = card.replace(/<img\b[^>]*>/i, tag => setAttribute(tag, 'src', image, escape));
-    return card;
-  });
+    result += html.slice(offset, opening.index) + card;
+    offset = end;
+    tags.lastIndex = end;
+  }
+  return result + html.slice(offset);
 }
 
 module.exports = { editArticle, editArticleCards };

@@ -146,6 +146,7 @@ class ArticleController extends Controller
         $layout = $this->withInternalLinks($request, $layout, $websiteIds, $data['title'], $article->id);
         $publication = $data + (isset($layout['links']) ? ['internal_links' => $layout['links']] : []);
         $commit = null;
+        $sourceMatched = false;
         $souvenir = $article->websites->firstWhere('domain', 'souvenirpernikahan.web.id');
         if ($souvenir && $article->source_url && $article->status === 'published') {
             if ($article->websites->count() !== 1 || count($websiteIds) !== 1 || (int) $websiteIds[0] !== $souvenir->id) return back()->withInput()->withErrors(['website_ids' => 'Artikel terhubung ke beberapa website; sinkronisasi dibatalkan.']);
@@ -156,7 +157,7 @@ class ArticleController extends Controller
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
         } elseif (! $article->source_url && $data['status'] === 'published') {
-            $target = SouvenirContentCreate::target($websiteIds, false);
+            $target = SouvenirContentCreate::target($websiteIds);
             if ($target) {
                 if (count($websiteIds) !== 1) {
                     return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
@@ -170,7 +171,9 @@ class ArticleController extends Controller
             }
         } elseif ($article->source_url && ! $souvenir) {
             try {
-                $commit = $onlineCreate->changeManaged($article, $request->user(), $publication, $request->file('cover_image'), $websiteIds)['commit_sha'] ?? null;
+                $result = $onlineCreate->changeManaged($article, $request->user(), $publication, $request->file('cover_image'), $websiteIds);
+                $commit = $result['commit_sha'] ?? null;
+                $sourceMatched = $result !== null && $commit === null;
             } catch (DomainException $error) {
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
@@ -184,8 +187,14 @@ class ArticleController extends Controller
             $this->recordActivity('update', $article, "Memperbarui artikel {$article->title}.");
         });
 
+        $message = match (true) {
+            $commit !== null => 'Artikel diperbarui dan dikirim ke GitHub. Deployment website belum diverifikasi.',
+            $sourceMatched => 'Artikel tersimpan. Data publik sudah sesuai dengan versi di GitHub.',
+            default => 'Artikel diperbarui di SAKA.',
+        };
+
         return redirect()->route('articles.index', $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
-            ->with('success', $commit ? 'Artikel diperbarui dan dikirim ke GitHub. Deployment website belum diverifikasi.' : 'Artikel diperbarui di SAKA. Website online tidak berubah.');
+            ->with('success', $message);
     }
 
     public function destroy(Request $request, Article $article, SouvenirProductDeletion $onlineDeletion, SouvenirContentCreate $onlineCreate)
@@ -196,6 +205,7 @@ class ArticleController extends Controller
         $this->authorizeWebsitePermission('delete_article', $article->websites->modelKeys());
         $souvenir = $article->websites->firstWhere('domain', 'souvenirpernikahan.web.id');
         $commit = null;
+        $alreadyRequested = false;
         if ($souvenir && $article->source_url) {
             if ($article->websites->count() !== 1) {
                 return back()->withErrors(['delete' => 'Artikel terhubung ke beberapa website. Penghapusan online dibatalkan.']);
@@ -208,7 +218,9 @@ class ArticleController extends Controller
             }
         } elseif ($article->source_url && ! $souvenir) {
             try {
-                $commit = $onlineCreate->changeManaged($article, $request->user(), null, null)['commit_sha'] ?? null;
+                $result = $onlineCreate->changeManaged($article, $request->user(), null, null);
+                $commit = $result['commit_sha'] ?? null;
+                $alreadyRequested = $result !== null && $commit === null;
             } catch (DomainException $error) {
                 return back()->withErrors(['delete' => $error->getMessage()]);
             }
@@ -220,9 +232,9 @@ class ArticleController extends Controller
 
         $response = $selectedWebsite ? redirect()->route('articles.index', ['website' => $selectedWebsite->id]) : back();
 
-        return $response->with('success', $commit
+        return $response->with('success', $commit || $alreadyRequested
             ? 'Artikel dihapus dari SAKA dan dikirim ke GitHub. Deployment website belum diverifikasi.'
-            : 'Artikel berhasil dihapus dari SAKA. Website online tidak berubah.');
+            : 'Artikel berhasil dihapus dari SAKA.');
     }
 
     private function data(Request $request, ?Article $article = null): array

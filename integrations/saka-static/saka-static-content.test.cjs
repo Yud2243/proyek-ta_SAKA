@@ -28,11 +28,20 @@ for (const [directory, domain, name, products, catalog, blog, stylesheet = '/ass
       'souvenir-wisudaa': 'paket-boneka-wisuda',
       'website-lebaran': 'hemat',
     }[directory];
+    const sitemap = fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8');
+    const legacyArticles = fs.readdirSync(path.join(root, 'blog'))
+      .filter(file => /^[a-z0-9-]+\.html$/.test(file) && file !== 'index.html')
+      .map(file => path.basename(file, '.html'))
+      .filter(slug => sitemap.includes('/blog/' + slug + '</loc>'));
+    const [editedArticle, deletedArticle] = legacyArticles;
+    assert.ok(editedArticle && deletedArticle);
     build(root, { domain, name, products, catalog, blog, stylesheet }, output, {
       version: 1,
       products: { 'saka-produk-uji': { name: 'Produk & Foto', public_price: 59000 } },
       articles: { 'saka-artikel-uji': { title: 'Artikel Uji', content: 'Isi artikel.' } },
       deletedProducts: [deletedProduct],
+      deletedArticles: [deletedArticle],
+      articleEdits: { [editedArticle]: { title: 'Judul terbit baru', content: 'Isi artikel yang diperbarui.' } },
     });
     const html = relative => fs.readFileSync(path.join(output, relative), 'utf8');
     assert.match(html(`${products}/saka-produk-uji.html`), /<h1>Produk &amp; Foto<\/h1>/);
@@ -46,6 +55,11 @@ for (const [directory, domain, name, products, catalog, blog, stylesheet = '/ass
     assert.doesNotMatch(html(catalog), link);
     assert.doesNotMatch(html('index.html'), link);
     assert.doesNotMatch(html('sitemap.xml'), new RegExp('/' + products + '/' + deletedProduct + '(?:\\.html)?</loc>'));
+    assert.match(html('blog/' + editedArticle + '.html'), /<h1[^>]*>Judul terbit baru<\/h1>/);
+    assert.match(html('blog/' + editedArticle + '.html'), /Isi artikel yang diperbarui/);
+    assert.equal(fs.existsSync(path.join(output, 'blog', deletedArticle + '.html')), false);
+    assert.equal(new RegExp('href=["\\x27](?:[^"\\x27]*/)?' + deletedArticle + '(?:\\.html)?["\\x27]', 'i').test(html(blog)), false);
+    assert.doesNotMatch(html('sitemap.xml'), new RegExp('/blog/' + deletedArticle + '(?:\\.html)?</loc>'));
   });
 }
 

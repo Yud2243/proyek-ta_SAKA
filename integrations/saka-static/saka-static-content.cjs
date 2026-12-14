@@ -9,10 +9,10 @@ const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const assetPattern = /^\/assets\/images\/saka\/[a-f0-9]{64}-[a-z0-9]{12}\.(?:jpg|png|webp)$/;
 const excluded = new Set(['scripts', 'api', 'node_modules', 'saka-dist', 'scratch', 'seo-audit', '_source']);
 const styles = '.saka-content{max-width:1120px;margin:3rem auto;padding:0 1.25rem}.saka-grid{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}.saka-card{border:1px solid #8885;padding:1rem;border-radius:.75rem}.saka-content img{display:block;width:100%;max-width:640px;height:auto;border-radius:.5rem}.saka-body{white-space:pre-wrap;overflow-wrap:anywhere}';
-const productCardClasses = new Set(['hl-package-item', 'hl-card', 'package-card-v3', 'card-wd', 'lb-card', 'package-card', 'saka-card']);
+const contentCardClasses = new Set(['hl-package-item', 'hl-card', 'package-card-v3', 'card-wd', 'lb-card', 'package-card', 'saka-card', 'blog-card', 'article-card', 'hl-blog-card', 'lb-blog-card']);
 const voidTags = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 
-function productLink(href, relative, site, deleted) {
+function isRemovedLink(href, relative, site, deleted) {
   try {
     const url = new URL(href, 'https://' + site.domain + '/' + relative);
     const target = url.pathname.replace(/\/$/, '').replace(/\.html$/i, '');
@@ -22,8 +22,8 @@ function productLink(href, relative, site, deleted) {
   }
 }
 
-function removeProductLinks(html, relative, site, deleted) {
-  const matches = href => typeof href === 'string' && productLink(href, relative, site, deleted);
+function removeContentLinks(html, relative, site, deleted) {
+  const matches = href => typeof href === 'string' && isRemovedLink(href, relative, site, deleted);
   const stack = [];
   const ranges = [];
   const tags = /<!--[\s\S]*?-->|<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)\s*>|<\/?([a-z][\w:-]*)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
@@ -43,7 +43,7 @@ function removeProductLinks(html, relative, site, deleted) {
     }
     if (voidTags.has(tag) || token[0].endsWith('/>')) continue;
     const classes = /\sclass\s*=\s*(["'])(.*?)\1/is.exec(token[0])?.[2].split(/\s+/) ?? [];
-    const node = { tag, start: token.index, openEnd: token.index + token[0].length, card: classes.some(name => productCardClasses.has(name)), column: classes.some(name => /^col(?:-|$)/.test(name)) };
+    const node = { tag, start: token.index, openEnd: token.index + token[0].length, card: classes.some(name => contentCardClasses.has(name)), column: classes.some(name => /^col(?:-|$)/.test(name)) };
     if (tag === 'a' && matches(/\shref\s*=\s*(["'])(.*?)\1/is.exec(token[0])?.[2])) {
       const card = stack.findLastIndex(ancestor => ancestor.card);
       if (card >= 0) {
@@ -56,7 +56,7 @@ function removeProductLinks(html, relative, site, deleted) {
         const parent = stack.at(-1);
         const target = parent?.tag === 'li' && !html.slice(parent.openEnd, node.start).trim() ? parent : node;
         target.remove = true;
-        target.unwrap = target === node && !classes.some(name => name === 'btn' || productCardClasses.has(name));
+        target.unwrap = target === node && !classes.some(name => name === 'btn' || contentCardClasses.has(name));
       }
     }
     stack.push(node);
@@ -127,12 +127,17 @@ function build(root, site, output = path.join(root, 'saka-dist'), manifest = JSO
   if (typeof articleEdits !== 'object' || Array.isArray(articleEdits)) throw new Error('Invalid article edits');
   const legacyArticles = Object.entries(articleEdits);
   const deletedProducts = manifest.deletedProducts ?? [];
-  if (!Array.isArray(deletedProducts) || !deletedProducts.every(slug => typeof slug === 'string' && slugPattern.test(slug)
-    && !['index', 'blog', 'paket', 'produk'].includes(slug) && !Object.hasOwn(manifest.products, slug)
-    && fs.statSync(path.join(root, site.products, slug + '.html'), { throwIfNoEntry: false })?.isFile())) {
-    throw new Error('Invalid deleted products');
+  const deletedArticles = manifest.deletedArticles ?? [];
+  const removedPaths = [];
+  for (const [directory, slugs, items] of [[site.products, deletedProducts, manifest.products], ['blog', deletedArticles, manifest.articles]]) {
+    if (!Array.isArray(slugs) || !slugs.every(slug => typeof slug === 'string' && slugPattern.test(slug)
+      && !['index', 'blog', 'paket', 'produk'].includes(slug) && !Object.hasOwn(items, slug)
+      && fs.statSync(path.join(root, directory, slug + '.html'), { throwIfNoEntry: false })?.isFile())) {
+      throw new Error('Invalid deleted content for ' + directory);
+    }
+    removedPaths.push(...slugs.map(slug => '/' + directory + '/' + slug));
   }
-  const deleted = new Set(deletedProducts.map(slug => '/' + site.products + '/' + slug));
+  const deleted = new Set(removedPaths);
 
   function copy(from, to) {
     fs.mkdirSync(to, { recursive: true });
@@ -146,12 +151,12 @@ function build(root, site, output = path.join(root, 'saka-dist'), manifest = JSO
         if (deleted.has('/' + relative.replace(/\.html$/, ''))) continue;
         if (deleted.size && relative.endsWith('.html')) {
           const html = fs.readFileSync(input, 'utf8');
-          fs.writeFileSync(destination, removeProductLinks(html, relative, site, deleted));
+          fs.writeFileSync(destination, removeContentLinks(html, relative, site, deleted));
         } else if (deleted.size && relative === 'sitemap.xml') {
           const sitemap = fs.readFileSync(input, 'utf8');
           fs.writeFileSync(destination, sitemap.replace(/<url\b[^>]*>[\s\S]*?<\/url>/gi, item => {
             const link = /<loc>([^<]+)<\/loc>/i.exec(item)?.[1].trim();
-            return link && productLink(link, relative, site, deleted) ? '' : item;
+            return link && isRemovedLink(link, relative, site, deleted) ? '' : item;
           }));
         } else fs.copyFileSync(input, destination);
       }
@@ -160,18 +165,19 @@ function build(root, site, output = path.join(root, 'saka-dist'), manifest = JSO
   if (fs.existsSync(output)) throw new Error('Build output already exists');
   copy(root, output);
   if (legacyArticles.length) {
-    if (site.domain !== 'goodiebag.web.id') throw new Error('Article edits are unsupported for this site');
     const { editArticle, editArticleCards } = require('./saka-legacy-article.cjs');
     for (const [slug, edit] of legacyArticles) {
+      if (deleted.has('/blog/' + slug)) continue;
       if (!slugPattern.test(slug) || ['index', 'blog'].includes(slug) || !edit || Array.isArray(edit)
-        || typeof edit !== 'object' || !Object.entries(edit).every(([key, value]) => ['title', 'excerpt', 'content', 'meta_title', 'meta_description', 'image'].includes(key) && typeof value === 'string')) throw new Error(`Invalid edit for ${slug}`);
+        || typeof edit !== 'object' || !Object.entries(edit).every(([key, value]) => key === 'internal_links' ? Array.isArray(value)
+          : ['title', 'excerpt', 'content', 'meta_title', 'meta_description', 'image'].includes(key) && typeof value === 'string')) throw new Error(`Invalid edit for ${slug}`);
       if (edit.image && (!assetPattern.test(edit.image) || !fs.statSync(path.join(root, edit.image.slice(1)), { throwIfNoEntry: false })?.isFile())) throw new Error(`Invalid cover image: ${slug}`);
       const file = path.join(output, 'blog', `${slug}.html`);
       fs.writeFileSync(file, editArticle(fs.readFileSync(file, 'utf8'), edit, site.domain, escape));
     }
     for (const listing of ['index.html', site.blog]) {
       const file = path.join(output, listing);
-      fs.writeFileSync(file, editArticleCards(fs.readFileSync(file, 'utf8'), articleEdits, escape));
+      fs.writeFileSync(file, editArticleCards(fs.readFileSync(file, 'utf8'), articleEdits, escape, site, listing));
     }
   }
   const section = (title, list) => list.length ? `<section class="saka-content"><h2>${title}</h2><div class="saka-grid">${list.map(item => item.card).join('')}</div></section>` : '';

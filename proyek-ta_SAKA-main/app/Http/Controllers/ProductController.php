@@ -89,7 +89,7 @@ class ProductController extends Controller
             $this->authorizeWebsitePermission('publish_catalog', $websiteIds);
         }
         $commit = null;
-        $target = $data['status'] === 'published' ? SouvenirContentCreate::productTarget($websiteIds) : null;
+        $target = $data['status'] === 'published' ? SouvenirContentCreate::target($websiteIds) : null;
         if ($target) {
             if (count($websiteIds) !== 1) return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
             try {
@@ -161,7 +161,7 @@ class ProductController extends Controller
                 return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
             }
         } elseif (! $product->source_url && $data['status'] === 'published') {
-            $target = SouvenirContentCreate::productTarget($websiteIds);
+            $target = SouvenirContentCreate::target($websiteIds);
             if ($target) {
                 if (count($websiteIds) !== 1) {
                     return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);

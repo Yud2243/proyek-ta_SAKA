@@ -33,7 +33,8 @@ for (const [directory, domain, name, products, catalog, blog, stylesheet = '/ass
       .filter(file => /^[a-z0-9-]+\.html$/.test(file) && file !== 'index.html')
       .map(file => path.basename(file, '.html'))
       .filter(slug => sitemap.includes('/blog/' + slug + '</loc>'));
-    const [editedArticle, deletedArticle] = legacyArticles;
+    const editedArticle = directory === 'website-lebaran' ? 'ide-hampers-lebaran-makanan' : legacyArticles[0];
+    const deletedArticle = legacyArticles.find(slug => slug !== editedArticle);
     assert.ok(editedArticle && deletedArticle);
     build(root, { domain, name, products, catalog, blog, stylesheet }, output, {
       version: 1,
@@ -57,6 +58,10 @@ for (const [directory, domain, name, products, catalog, blog, stylesheet = '/ass
     assert.doesNotMatch(html('sitemap.xml'), new RegExp('/' + products + '/' + deletedProduct + '(?:\\.html)?</loc>'));
     assert.match(html('blog/' + editedArticle + '.html'), /<h1[^>]*>Judul terbit baru<\/h1>/);
     assert.match(html('blog/' + editedArticle + '.html'), /Isi artikel yang diperbarui/);
+    if (directory === 'website-lebaran' && fs.existsSync(path.join(root, 'blog.html'))) {
+      assert.equal(html('blog.html').includes('>Judul terbit baru</a>'), true);
+      assert.equal(html('blog/index.html').includes('>Judul terbit baru</a>'), true);
+    }
     assert.equal(fs.existsSync(path.join(output, 'blog', deletedArticle + '.html')), false);
     assert.equal(new RegExp('href=["\\x27](?:[^"\\x27]*/)?' + deletedArticle + '(?:\\.html)?["\\x27]', 'i').test(html(blog)), false);
     assert.doesNotMatch(html('sitemap.xml'), new RegExp('/blog/' + deletedArticle + '(?:\\.html)?</loc>'));

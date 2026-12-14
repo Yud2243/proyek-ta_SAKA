@@ -175,8 +175,9 @@ function build(root, site, output = path.join(root, 'saka-dist'), manifest = JSO
       const file = path.join(output, 'blog', `${slug}.html`);
       fs.writeFileSync(file, editArticle(fs.readFileSync(file, 'utf8'), edit, site.domain, escape));
     }
-    for (const listing of ['index.html', site.blog]) {
+    for (const listing of ['index.html', 'blog.html', 'blog/index.html']) {
       const file = path.join(output, listing);
+      if (!fs.existsSync(file)) continue;
       fs.writeFileSync(file, editArticleCards(fs.readFileSync(file, 'utf8'), articleEdits, escape, site, listing));
     }
   }

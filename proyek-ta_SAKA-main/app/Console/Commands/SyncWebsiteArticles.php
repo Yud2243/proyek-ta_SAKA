@@ -6,14 +6,38 @@ use App\Models\Website;
 use App\Support\WebsiteArticleSync;
 use DomainException;
 use Illuminate\Console\Command;
+use Throwable;
 
 class SyncWebsiteArticles extends Command
 {
-    protected $signature = 'saka:sync-articles {domain? : Periksa satu website terhubung}';
+    protected $signature = 'saka:sync-articles
+        {domain? : Periksa satu website terhubung}
+        {--watch : Periksa sekarang dan ulangi setiap menit}';
 
     protected $description = 'Ambil artikel baru dari website publik ke SAKA';
 
     public function handle(WebsiteArticleSync $importer): int
+    {
+        if (! $this->option('watch')) {
+            return $this->syncOnce($importer);
+        }
+
+        while (true) {
+            $startedAt = microtime(true);
+
+            try {
+                $this->line('Memeriksa artikel website.');
+                $this->syncOnce($importer);
+            } catch (Throwable $error) {
+                report($error);
+                $this->warn('Pemeriksaan artikel gagal. Pemeriksaan berikutnya tetap dijadwalkan.');
+            }
+
+            sleep(max(1, 60 - (int) (microtime(true) - $startedAt)));
+        }
+    }
+
+    private function syncOnce(WebsiteArticleSync $importer): int
     {
         $domain = $this->argument('domain');
         $sites = Website::query()->with('repository')->where('is_active', true)

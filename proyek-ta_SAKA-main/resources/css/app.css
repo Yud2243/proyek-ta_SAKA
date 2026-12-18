@@ -7,6 +7,13 @@
 @tailwind utilities;
 
 @layer base {
+    :root {
+        --saka-yellow: #ffdd32;
+        --saka-yellow-hover: #ffca19;
+        --saka-yellow-soft: #fff2a6;
+        --saka-yellow-surface: #fff9db;
+    }
+
     body {
         @apply font-sans antialiased;
         background: #f2f8fd;
@@ -60,13 +67,13 @@
     }
 
     .btn-primary {
-        color: white;
-        background: linear-gradient(145deg, #1d71b1, #145e9a);
-        box-shadow: 0 4px 9px #236aa329;
+        @apply text-sky-950;
+        background: var(--saka-yellow);
+        box-shadow: 0 4px 9px #8b690026;
     }
 
     .btn-primary:hover:not(:disabled) {
-        background: #115485;
+        background: var(--saka-yellow-hover);
     }
 
     .btn-secondary {
@@ -115,8 +122,8 @@
 
     .ui-nav-link[aria-current="page"] {
         @apply font-extrabold text-sky-950;
-        background: linear-gradient(90deg, #e0f2ff, #f1f9ff);
-        box-shadow: inset 3px 0 #58ace6, inset 0 0 0 1px #cfe8fa;
+        background: linear-gradient(90deg, var(--saka-yellow-soft), var(--saka-yellow-surface) 65%, #eff8ff);
+        box-shadow: inset 3px 0 var(--saka-yellow-hover), inset 0 0 0 1px #eddb91;
     }
 
     .ui-nav-icon {
@@ -133,7 +140,7 @@
 
     .ui-page-title {
         @apply mb-5 flex min-h-[5.75rem] items-center break-words rounded-[1.35rem] border border-sky-100 px-5 py-5 text-3xl font-extrabold tracking-[-0.055em] text-sky-950 sm:px-7 sm:text-4xl;
-        background: linear-gradient(112deg, #f5fcff, #dcf1ff);
+        background: linear-gradient(112deg, #f5fcff, #dcf1ff 62%, var(--saka-yellow-surface));
     }
 
     .ui-success-notice {
@@ -178,7 +185,7 @@
 
     .ui-hero {
         @apply relative isolate overflow-hidden rounded-[1.4rem] border border-sky-100 px-5 py-7 text-sky-950 sm:px-8 sm:py-9;
-        background: linear-gradient(112deg, #effaff, #d1edff);
+        background: linear-gradient(112deg, #effaff, #d1edff 60%, var(--saka-yellow-surface));
     }
 
     .ui-hero::after {
@@ -249,12 +256,149 @@
         @apply overflow-hidden;
     }
 
+    .ui-catalog-panel {
+        overflow: clip;
+    }
+
     .ui-content-photo-row {
         @apply flex w-full min-w-0 flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4;
     }
 
     .ui-content-photo-list {
         @apply relative grid aspect-[8/5] w-full shrink-0 place-items-center overflow-hidden rounded-2xl border border-sky-100 bg-sky-50 sm:w-32 lg:w-40;
+    }
+
+    .ui-catalog-layout {
+        container-type: inline-size;
+    }
+
+    .ui-catalog-scroll-blur {
+        @apply pointer-events-none sticky bottom-0 z-10 h-0;
+    }
+
+    .ui-catalog-layout:has(:focus-visible) .ui-catalog-scroll-blur {
+        visibility: hidden;
+    }
+
+    .ui-catalog-table {
+        @apply table-fixed;
+    }
+
+    .ui-catalog-col-price {
+        width: 18%;
+    }
+
+    .ui-catalog-col-website {
+        width: 13%;
+    }
+
+    .ui-catalog-col-status {
+        width: 7rem;
+    }
+
+    .ui-catalog-col-actions {
+        width: 9.5rem;
+    }
+
+    .ui-catalog-table :is(th, td) {
+        @apply px-3.5 py-3.5;
+    }
+
+    .ui-catalog-table :is(th, td):first-child {
+        @apply pl-5;
+    }
+
+    .ui-catalog-table .ui-catalog-actions {
+        @apply px-3 text-right;
+    }
+
+    .ui-catalog-product {
+        @apply grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-3.5;
+    }
+
+    .ui-catalog-product .ui-content-photo-list {
+        @apply rounded-xl;
+        width: clamp(5.75rem, 12cqw, 8.25rem);
+    }
+
+    .ui-catalog-product-name {
+        @apply break-words text-[0.9375rem] font-extrabold leading-snug text-slate-950;
+    }
+
+    .ui-catalog-product-meta {
+        @apply mt-1 block break-words text-xs font-medium leading-relaxed text-slate-500;
+    }
+
+    .ui-catalog-price-value {
+        @apply block break-words font-bold tabular-nums text-slate-900;
+    }
+
+    .ui-catalog-price-note,
+    .ui-catalog-website {
+        @apply break-words text-[0.8125rem] font-medium leading-snug text-slate-600;
+    }
+
+    @container (max-width: 46rem) {
+        .ui-catalog-table,
+        .ui-catalog-table tbody {
+            display: block;
+        }
+
+        .ui-catalog-table colgroup {
+            display: none;
+        }
+
+        .ui-catalog-table thead {
+            @apply sr-only;
+        }
+
+        .ui-catalog-table tbody tr {
+            @apply grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-3 px-4 py-4;
+            grid-template-areas: 'product product' 'price status' 'website actions';
+        }
+
+        .ui-catalog-table-scoped tbody tr {
+            grid-template-areas: 'product product' 'price status' 'actions actions';
+        }
+
+        .ui-catalog-table tbody :is(th, td),
+        .ui-catalog-table tbody :is(th, td):first-child,
+        .ui-catalog-table tbody .ui-catalog-actions {
+            padding: 0;
+        }
+
+        .ui-catalog-table tbody th.ui-catalog-product-cell:first-child {
+            grid-area: product;
+            @apply border-b border-sky-100 pb-3;
+        }
+
+        .ui-catalog-product .ui-content-photo-list {
+            width: 5.75rem;
+        }
+
+        .ui-catalog-price {
+            grid-area: price;
+        }
+
+        .ui-catalog-website {
+            grid-area: website;
+            align-self: center;
+        }
+
+        .ui-catalog-status {
+            grid-area: status;
+            justify-self: end;
+        }
+
+        .ui-catalog-actions {
+            grid-area: actions;
+            align-self: center;
+        }
+
+        .ui-catalog-table [data-label]::before {
+            @apply mb-0.5 block text-xs font-medium text-slate-500;
+            content: attr(data-label);
+        }
     }
 
     .ui-article-gallery {

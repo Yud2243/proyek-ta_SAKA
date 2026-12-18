@@ -162,7 +162,7 @@ const GradualBlur = ({
     const observer = element && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
     if (observer && element) {
       observer.observe(element);
-      if (element.firstElementChild) observer.observe(element.firstElementChild);
+      for (const item of element.children) observer.observe(item);
     }
     return () => {
       source.removeEventListener('scroll', update);

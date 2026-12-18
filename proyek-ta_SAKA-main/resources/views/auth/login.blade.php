@@ -15,6 +15,11 @@
         <div class="ui-panel flex min-h-[28rem] flex-col justify-center px-6 py-10 sm:px-12 lg:px-14">
             <div class="ui-brand mb-8 lg:hidden"><span class="ui-brand-mark" aria-hidden="true">S</span> SAKA Hub</div>
             <h1 class="text-3xl font-extrabold tracking-tight text-slate-950">Masuk ke dashboard</h1>
+            @if(session('login_session_expired'))
+                <p role="status" class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    Sesi login berakhir. Masukkan kembali email dan kata sandi.
+                </p>
+            @endif
             <form method="POST" action="{{ route('login.store') }}" class="mt-7 space-y-5">
                 @csrf
                 <div>

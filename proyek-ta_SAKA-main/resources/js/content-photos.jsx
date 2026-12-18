@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import AnimatedContent from './components/AnimatedContent.jsx';
+import GradualBlur from './components/GradualBlur.jsx';
 
 for (const frame of document.querySelectorAll('[data-animated-content-photo]')) {
     const image = frame.querySelector('img');
@@ -16,5 +17,23 @@ for (const frame of document.querySelectorAll('[data-animated-content-photo]')) 
         >
             <img src={image.src} alt={image.alt} loading={image.loading} decoding={image.decoding} />
         </AnimatedContent>
+    );
+}
+
+const catalogBlur = document.querySelector('[data-catalog-scroll-blur]');
+
+if (catalogBlur) {
+    createRoot(catalogBlur).render(
+        <GradualBlur
+            position="bottom"
+            height="min(6rem, 14svh)"
+            strength={2}
+            layers={8}
+            curve="linear"
+            exponential
+            tint="rgba(241, 248, 253, 0.78)"
+            container={window}
+            autoHide
+        />
     );
 }

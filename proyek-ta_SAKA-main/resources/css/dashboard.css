@@ -1,80 +1,44 @@
 @layer components {
     .ui-app-shell {
-        background: radial-gradient(ellipse at 89% 1%, #dfeffd, transparent 38rem), #f2f8fd;
+        background:
+            radial-gradient(ellipse at 95% 0%, var(--saka-yellow-surface), transparent 30rem),
+            radial-gradient(ellipse at 76% 1%, #dfeffd, transparent 40rem),
+            #f2f8fd;
     }
 
     .ui-dashboard-hero {
-        @apply relative isolate grid items-center overflow-hidden rounded-[1.75rem] border px-6 py-8 sm:px-10 sm:py-10 md:grid-cols-[minmax(0,1.05fr)_minmax(13rem,0.9fr)];
-        min-height: 16rem;
-        border-color: #d0e7f9;
-        color: #13314e;
-        background: radial-gradient(ellipse at 75% 112%, #b1ddfb, transparent 62%), linear-gradient(110deg, #f3fbff, #e1f3ff 53%, #c8e8ff);
+        @apply relative isolate grid items-center overflow-hidden rounded-[1.75rem] border border-sky-100 bg-sky-100 px-5 py-6 text-sky-950 sm:px-10 sm:py-9;
+        min-height: clamp(12rem, 22vw, 16rem);
     }
 
     .ui-dashboard-hero::before {
         content: '';
-        @apply pointer-events-none absolute inset-y-0 right-0 -z-10 w-3/4;
-        background-image: radial-gradient(#468ab739 1px, transparent 1px);
-        background-size: 17px 17px;
-        mask-image: linear-gradient(90deg, transparent, black 72%);
+        @apply pointer-events-none absolute inset-0 -z-10;
+        background: linear-gradient(90deg, #fffbeafa, #fffbeac4 76%, #f2f8ff65);
+    }
+
+    @screen sm {
+        .ui-dashboard-hero::before {
+            background: linear-gradient(90deg, #fffbeafa, #fffbeade min(25rem, 66%), #f2f8ff0a);
+        }
+    }
+
+    .ui-dashboard-hero-background {
+        @apply pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover;
     }
 
     .ui-dashboard-hero h1 {
         @apply font-extrabold leading-[0.99] tracking-[-0.075em];
-        font-size: clamp(2.7rem, 5.2vw, 4.5rem);
+        font-size: clamp(2.125rem, 5.5vw, 4.1rem);
         text-wrap: balance;
     }
 
     .ui-dashboard-hero p {
-        @apply mt-4 max-w-[24rem] text-sm font-medium leading-6 sm:text-base;
-        color: #375b78;
+        @apply mt-3 max-w-[24rem] text-sm font-medium leading-6 text-sky-950 sm:text-base;
     }
 
     .ui-dashboard-jump {
-        @apply mt-6 inline-flex min-h-11 w-fit items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-bold text-white transition-colors;
-        background: #1766a5;
-        box-shadow: 0 5px 12px #326a9b32;
-    }
-
-    .ui-dashboard-jump:hover {
-        background: #115486;
-    }
-
-    .ui-dashboard-visual {
-        @apply pointer-events-none relative mx-auto hidden h-48 w-full max-w-sm md:block;
-    }
-
-    .ui-dashboard-orbit {
-        @apply absolute block rounded-full;
-        width: 17.75rem;
-        height: 17.75rem;
-        top: -2.6rem;
-        left: 50%;
-        transform: translateX(-50%);
-        border: 1px solid #ffffffdb;
-        background: radial-gradient(circle at 38% 29%, #f0fbff 4%, #8fcaf5 58%, #6eafe246 71%);
-        box-shadow: 0 0 0 1.05rem #fcfeff48, 0 0 0 2.1rem #e8f8ff77;
-    }
-
-    .ui-dashboard-visual-frame {
-        @apply absolute inset-x-[8%] top-[16%] block h-36 overflow-hidden rounded-2xl border-[5px] border-white;
-        transform: rotate(-8deg);
-        background: linear-gradient(155deg, #effaff 5%, #9ed8ff);
-        box-shadow: 0 1.75rem 2.85rem #1d5f9039;
-    }
-
-    .ui-dashboard-visual-frame img {
-        @apply h-full w-full object-cover;
-    }
-
-    .ui-dashboard-visual-badge {
-        @apply absolute bottom-2 right-[4%] grid h-[3.7rem] w-[3.7rem] place-items-center rounded-2xl border border-white bg-white/90 text-2xl font-extrabold text-sky-800 backdrop-blur-sm;
-        transform: rotate(9deg);
-        box-shadow: 0 10px 24px #28679938;
-    }
-
-    .ui-dashboard-visual-spark {
-        @apply absolute right-[8%] top-0 text-2xl text-sky-800;
+        @apply mt-6 w-fit;
     }
 
     .ui-dashboard-summary {
@@ -101,8 +65,8 @@
     }
 
     .ui-dashboard-stat:nth-child(2) {
-        --tile-fill: #dff7fb;
-        --tile-text: #176b7e;
+        --tile-fill: var(--saka-yellow);
+        --tile-text: #594300;
     }
 
     .ui-dashboard-stat:nth-child(3) {
@@ -132,6 +96,19 @@
 
     .ui-dashboard-search .form-input {
         @apply mt-0 pl-9;
+    }
+
+    .ui-dashboard-site-viewport {
+        @apply relative;
+    }
+
+    .ui-dashboard-site-blur {
+        @apply pointer-events-none absolute inset-x-0 top-0 z-10;
+        bottom: 0.75rem;
+    }
+
+    .ui-dashboard-site-viewport:has(:focus-visible) .ui-dashboard-site-blur {
+        visibility: hidden;
     }
 
     .ui-dashboard-sites {

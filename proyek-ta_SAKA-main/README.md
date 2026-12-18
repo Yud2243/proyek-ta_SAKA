@@ -49,15 +49,16 @@ GitHub saat ini belum memverifikasi keberhasilan deployment website.
 
 ## Impor otomatis artikel
 
-SAKA memeriksa artikel baru di website aktif setiap menit saat scheduler
-berjalan. Artikel diambil setelah halaman publik bisa dibuka. Pemeriksaan
-pertama mencatat alamat yang sudah ada agar riwayat artikel tetap rapi.
+Di lingkungan lokal, `php artisan serve` langsung memeriksa artikel baru
+dan mengulang pemeriksaan setiap menit selama server berjalan. Artikel
+diambil setelah halaman publik bisa dibuka. Saat sebuah website mulai
+dipantau, SAKA mencatat alamat artikelnya untuk menghindari duplikat.
 
-Jalankan dari folder aplikasi SAKA:
+Jika membuka SAKA melalui Laragon, jalankan pemantau artikel dari folder
+aplikasi SAKA di terminal PowerShell.
 
 ```powershell
-php artisan migrate
-php artisan schedule:work
+php artisan saka:sync-articles --watch
 ```
 
 Di server yang sudah menjalankan `php artisan schedule:run` setiap menit,

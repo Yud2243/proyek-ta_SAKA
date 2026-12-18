@@ -46,7 +46,7 @@ class DashboardAccessTest extends TestCase
 
         $this->actingAs(User::factory()->create(['role' => 'super_admin']))->get(route('dashboard'))
             ->assertOk()->assertSee('/storage/imports/wisuda/available.jpg?v=')
-            ->assertSee('data-dashboard-cover-blur', false)->assertDontSee('missing.jpg');
+            ->assertSee('data-dashboard-cover', false)->assertDontSee('missing.jpg');
     }
 
     public function test_super_admin_can_assign_per_website_permissions_from_the_dashboard(): void

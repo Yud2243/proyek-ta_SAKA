@@ -4,26 +4,16 @@
 @section('custom-heading', 'true')
 
 @push('page-scripts')
-    @vite('resources/js/dashboard-photos.jsx')
+    @vite('resources/js/dashboard-sites.jsx')
 @endpush
 
 @section('content')
-    @php($featuredWebsite = $websites->first(fn ($website) => isset($coverUrls[$website->id])))
     <section class="ui-dashboard-hero">
+        <img class="ui-dashboard-hero-background" src="{{ asset('images/dashboard-background.jpg') }}?v=3" alt="" fetchpriority="high">
         <div class="min-w-0">
             <h1>Kelola website</h1>
             <p>Pilih website untuk membuka katalog produk, menulis artikel, dan melihat aktivitas terbaru.</p>
-            <a href="#website-list-title" class="ui-dashboard-jump">Pilih website <span aria-hidden="true">↓</span></a>
-        </div>
-        <div class="ui-dashboard-visual" aria-hidden="true">
-            <span class="ui-dashboard-orbit"></span>
-            <span class="ui-dashboard-visual-frame">
-                @if($featuredWebsite)
-                    <img src="{{ $coverUrls[$featuredWebsite->id] }}" alt="" width="336" height="168" data-dashboard-cover>
-                @endif
-            </span>
-            <span class="ui-dashboard-visual-badge">▦</span>
-            <span class="ui-dashboard-visual-spark">✦</span>
+            <a href="#website-list-title" class="btn-primary ui-dashboard-jump">Pilih website <span aria-hidden="true">↓</span></a>
         </div>
     </section>
 
@@ -60,6 +50,7 @@
                     </div>
                     <p role="status" class="mb-3 text-sm text-slate-600" data-site-no-results hidden>Website tidak ditemukan.</p>
                 @endif
+            <div class="ui-dashboard-site-viewport">
                 <ul class="ui-dashboard-sites" id="website-cards" data-site-track>
                     @forelse($websites as $website)
                         <li data-site-entry>
@@ -67,7 +58,6 @@
                                 <div class="ui-site-cover" aria-hidden="true">
                                     @if(isset($coverUrls[$website->id]))
                                         <img src="{{ $coverUrls[$website->id] }}" alt="" loading="lazy" width="420" height="150" data-dashboard-cover>
-                                        <div data-dashboard-cover-blur></div>
                                     @endif
                                     <span class="ui-site-symbol">{{ mb_substr($website->name, 0, 1) }}</span>
                                     <span class="ui-site-open">↗</span>
@@ -94,6 +84,10 @@
                         </li>
                     @endforelse
                 </ul>
+                @if($websites->count() > 1)
+                    <div class="ui-dashboard-site-blur" data-site-track-blur></div>
+                @endif
+            </div>
         </section>
 
         <section class="ui-panel ui-dashboard-activity" aria-labelledby="activity-title">

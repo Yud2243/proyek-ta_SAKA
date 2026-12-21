@@ -7,11 +7,28 @@
     @php($layout = $article->editableLayout())
     @php($blocks = old('structured_article') ? old('article_blocks', []) : $layout['blocks'])
     @php($savedPhotos = array_column($layout['blocks'], 'image'))
+    @php($schedule = $schedule ?? null)
+    @php($publicationStatus = old('status', $schedule ? 'scheduled' : ($article->status ?: 'draft')))
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
         <a href="{{ route('articles.index', $websiteParams) }}" class="ui-link"><span aria-hidden="true">←</span> Daftar artikel</a>
         @include('partials.original-page', ['sourceUrl' => $article->source_url])
     </div>
     @include('partials.no-active-websites')
+    @if($schedule)
+        <div class="ui-panel mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
+            <div class="space-y-1 text-sm">
+                <p class="font-bold text-sky-950">Dijadwalkan {{ $schedule->publish_at->copy()->setTimezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</p>
+                @if($schedule->last_error)
+                    <p class="text-rose-700" role="status">{{ $schedule->last_error }}</p>
+                @endif
+            </div>
+            <form method="POST" action="{{ route('articles.schedule.destroy', ['article' => $article] + $websiteParams) }}">
+                @csrf
+                @method('DELETE')
+                <button class="btn-secondary" type="submit">Batalkan jadwal</button>
+            </form>
+        </div>
+    @endif
     @if($article->exists && $article->source_url && $article->websites->contains('domain', 'souvenirpernikahan.web.id'))
         <p class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Mengubah teks artikel akan menerbitkan teks dari SAKA sebagai teks biasa; format, tautan, dan gambar di dalam isi artikel lama tidak ikut terbawa. Foto sampul tetap dapat diubah terpisah.</p>
     @endif
@@ -123,12 +140,13 @@
                 <h2 class="ui-panel-title">Publikasi</h2>
                 <x-content-field name="status" label="Status">
                     <select class="form-input" id="status" name="status">
-                        <option value="draft" @selected(old('status', $article->status ?: 'draft') === 'draft')>Draft</option>
-                        <option value="published" @selected(old('status', $article->status) === 'published')>Publikasi</option>
+                        <option value="draft" @selected($publicationStatus === 'draft')>Draft</option>
+                        <option value="published" @selected($publicationStatus === 'published')>Publikasi sekarang</option>
+                        <option value="scheduled" @selected($publicationStatus === 'scheduled')>Terjadwal</option>
                     </select>
                 </x-content-field>
-                <x-content-field name="published_at" label="Jadwal terbit" hint="Jika statusnya Publikasi, kosongkan untuk terbit sekarang.">
-                    <input class="form-input" id="published_at" type="datetime-local" name="published_at" value="{{ old('published_at', $article->published_at?->format('Y-m-d\TH:i')) }}" aria-describedby="published_at-hint @error('published_at') published_at-error @enderror">
+                <x-content-field name="scheduled_at" label="Jadwal terbit (WIB)" hint="Isi tanggal dan jam saat memilih status Terjadwal.">
+                    <input class="form-input" id="scheduled_at" type="datetime-local" name="scheduled_at" value="{{ old('scheduled_at', $schedule?->publish_at->copy()->setTimezone('Asia/Jakarta')->format('Y-m-d\TH:i')) }}" aria-describedby="scheduled_at-hint @error('scheduled_at') scheduled_at-error @enderror">
                 </x-content-field>
                 <p class="text-xs leading-5 text-slate-600">Judul, teks, foto sampul, dan internal link ikut diterbitkan untuk artikel baru dari SAKA. Daftar isi dan foto tambahan tersedia di pratinjau SAKA.</p>
             </section>

@@ -37,6 +37,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
     Route::resource('products', ProductController::class)->except('show');
     Route::post('/articles/internal-links', [ArticleController::class, 'internalLinks'])->name('articles.internal-links');
+    Route::delete('/articles/{article}/schedule', [ArticleController::class, 'cancelSchedule'])->name('articles.schedule.destroy');
     Route::resource('articles', ArticleController::class)->except('show');
     Route::prefix('sites/{site:slug}')->name('sites.')->scopeBindings()->group(function () {
         Route::resource('services', WebsiteServiceController::class)->only(['index', 'create', 'store', 'edit', 'update']);

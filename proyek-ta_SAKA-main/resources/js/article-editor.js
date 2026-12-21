@@ -141,7 +141,7 @@ function initializeEditor(editor) {
         previewText('[data-preview-title]', title, 'Judul artikel');
         previewText('[data-preview-excerpt]', editor.querySelector('#excerpt').value.trim());
         showLinkedText(previewText('[data-preview-intro]', intro), linkResult?.parts[0]);
-        const dateValue = editor.querySelector('#published_at').value;
+        const dateValue = editor.querySelector('#status').value === 'scheduled' ? editor.querySelector('#scheduled_at').value : '';
         const date = previewText('[data-preview-date]', dateValue ? new Date(dateValue).toLocaleDateString('id-ID', { dateStyle: 'long' }) : '');
         date.dateTime = dateValue;
         showPhoto(preview.querySelector('[data-preview-cover]'), photoUrl(coverInput));

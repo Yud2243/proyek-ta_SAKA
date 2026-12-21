@@ -19,14 +19,21 @@
         @else
             <ul class="ui-article-gallery" role="list">
                 @foreach($articles as $article)
+                    @php($schedule = $article->publicationSchedule)
                     <li class="ui-article-card">
                         <x-content-photo :path="$article->cover_image" placeholder="▤" class="ui-article-card-cover" />
                         <div class="flex-1 space-y-2 px-4 pb-3 pt-4">
                             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
-                                <span class="ui-pill {{ $article->status === 'published' ? 'ui-pill-active' : 'ui-pill-draft' }}"><span class="ui-dot" aria-hidden="true"></span>{{ $article->status === 'published' ? 'Publikasi' : 'Draft' }}</span>
+                                <span class="ui-pill {{ $schedule ? 'bg-amber-50 text-amber-900' : ($article->status === 'published' ? 'ui-pill-active' : 'ui-pill-draft') }}">
+                                    <span class="ui-dot" aria-hidden="true"></span>
+                                    {{ $schedule ? ($schedule->last_error ? 'Publikasi tertunda' : 'Terjadwal') : ($article->status === 'published' ? 'Publikasi' : 'Draft') }}
+                                </span>
                                 @if($article->category)<span>{{ $article->category }}</span>@endif
-                                @if($article->published_at)
-                                    <time datetime="{{ $article->published_at->toDateString() }}">{{ $article->published_at->translatedFormat('j M Y') }}</time>
+                                @if($schedule)
+                                    <time datetime="{{ $schedule->publish_at->toIso8601String() }}">{{ $schedule->publish_at->copy()->setTimezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</time>
+                                @elseif($article->published_at)
+                                    @php($publishedAt = $article->published_at->copy()->setTimezone('Asia/Jakarta')->locale('id'))
+                                    <time datetime="{{ $publishedAt->toDateString() }}">{{ $publishedAt->translatedFormat('j F Y') }}</time>
                                 @endif
                             </div>
                             <h2 class="break-words text-lg font-extrabold leading-snug text-slate-950">{{ $article->title }}</h2>

@@ -6,17 +6,21 @@ use App\Http\Controllers\Concerns\RecordsActivity;
 use App\Http\Controllers\Concerns\StoresCoverImages;
 use App\Http\Controllers\Concerns\UsesWebsiteContext;
 use App\Models\Article;
+use App\Models\ArticleSchedule;
+use App\Models\Website;
 use App\Support\ArticleInternalLinks;
 use App\Support\ArticleLayout;
+use App\Support\ArticlePublisher;
 use App\Support\SouvenirContentCreate;
-use App\Support\SouvenirArticleEdit;
 use App\Support\SouvenirProductDeletion;
 use DomainException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ArticleController extends Controller
 {
@@ -30,7 +34,7 @@ class ArticleController extends Controller
         abort_if($selectedWebsite && ! $websites->contains('id', $selectedWebsite->id), 403);
 
         $articles = Article::query()
-            ->with('websites')
+            ->with(['websites', 'publicationSchedule:id,article_id,publish_at,last_error'])
             ->when($selectedWebsite, fn ($query) => $query->whereHas('websites', fn ($sites) => $sites->whereKey($selectedWebsite->id)))
             ->when(! $selectedWebsite && ! $request->user()->isSuperAdmin(), fn ($query) => $query->whereHas('websites', fn ($sites) => $sites->whereKey($websites->modelKeys())))
             ->when(! $request->user()->isSuperAdmin(), fn ($query) => $query->whereDoesntHave(
@@ -78,14 +82,14 @@ class ArticleController extends Controller
         return response()->json(ArticleInternalLinks::preview($paragraphs, $links));
     }
 
-    public function store(Request $request, SouvenirContentCreate $onlineCreate)
+    public function store(Request $request, ArticlePublisher $publisher)
     {
         $selectedWebsite = $this->selectedWebsite($request, $this->availableWebsites());
         if ($selectedWebsite) {
             $request->merge(['website_ids' => [$selectedWebsite->id]]);
         }
 
-        [$data, $websiteIds, $layout] = $this->data($request);
+        [$data, $websiteIds, $layout, $publishAt] = $this->data($request);
         $this->ensureWebsiteAccess($websiteIds);
         $this->authorizeWebsitePermission('create_article', $websiteIds);
         $this->authorizeImagePermission($request, $websiteIds);
@@ -93,18 +97,17 @@ class ArticleController extends Controller
             $this->authorizeWebsitePermission('publish_article', $websiteIds);
         }
         $layout = $this->withInternalLinks($request, $layout, $websiteIds, $data['title']);
-        $publication = $data + (isset($layout['links']) ? ['internal_links' => $layout['links']] : []);
-        $commit = null;
-        $target = $data['status'] === 'published' ? SouvenirContentCreate::target($websiteIds) : null;
-        if ($target) {
-            if (count($websiteIds) !== 1) return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
-            try {
-                $commit = $onlineCreate->publish('articles', $publication, $target, $request->file('cover_image'));
-                $data['source_url'] = SouvenirContentCreate::sourceUrl($target, 'articles', $data['slug']);
-            } catch (DomainException $error) {
-                return back()->withInput()->withErrors(['online_create' => $error->getMessage()]);
-            }
+        if ($publishAt) {
+            return $this->saveSchedule($request, $publisher, $data, $layout, $websiteIds, $publishAt, $selectedWebsite?->id);
         }
+
+        $publication = $data + (isset($layout['links']) ? ['internal_links' => $layout['links']] : []);
+        try {
+            $result = $publisher->send($request->user(), $publication, $websiteIds, $request->file('cover_image'));
+        } catch (DomainException $error) {
+            return back()->withInput()->withErrors(['online_create' => $error->getMessage()]);
+        }
+        $data += isset($result['source_url']) ? ['source_url' => $result['source_url']] : [];
         $data += $this->coverAttributes($request, 'articles');
         $this->saveWithLayout($data, $layout, function (array $data) use ($websiteIds) {
             $article = Article::create($data);
@@ -113,7 +116,7 @@ class ArticleController extends Controller
         });
 
         return redirect()->route('articles.index', $selectedWebsite ? ['website' => $selectedWebsite->id] : [])
-            ->with('success', $commit ? 'Artikel disimpan dan dikirim ke GitHub. Deployment website belum diverifikasi.' : 'Artikel ditambahkan di SAKA. Website online belum berubah.');
+            ->with('success', ($result['commit_sha'] ?? null) ? 'Artikel disimpan dan dikirim ke GitHub. Deployment website belum diverifikasi.' : 'Artikel ditambahkan di SAKA. Website online belum berubah.');
     }
 
     public function edit(Request $request, Article $article)
@@ -122,11 +125,25 @@ class ArticleController extends Controller
         $selectedWebsite = $this->selectedWebsite($request, $websites);
         $this->ensureContentAccess($article, $websites, $selectedWebsite);
         $this->authorizeWebsitePermission('update_article', $article->websites->modelKeys());
+        $schedule = $article->publicationSchedule;
+        if ($schedule) {
+            $this->ensureWebsiteAccess($schedule->website_ids);
+            $this->authorizeWebsitePermission('update_article', $schedule->website_ids);
+            $article->fill($schedule->article_data);
+            $article->setRelation('websites', Website::whereIn('id', $schedule->website_ids)->get());
+        }
 
-        return view('articles.form', compact('article', 'websites', 'selectedWebsite'));
+        return view('articles.form', compact('article', 'websites', 'selectedWebsite', 'schedule'));
     }
 
-    public function update(Request $request, Article $article, SouvenirArticleEdit $onlineEdit, SouvenirContentCreate $onlineCreate)
+    public function update(Request $request, Article $article, ArticlePublisher $publisher)
+    {
+        return DB::transaction(fn () => $this->updateLocked(
+            $request, Article::query()->lockForUpdate()->findOrFail($article->id), $publisher
+        ));
+    }
+
+    private function updateLocked(Request $request, Article $article, ArticlePublisher $publisher)
     {
         $websites = $this->availableWebsites();
         $selectedWebsite = $this->selectedWebsite($request, $websites);
@@ -135,7 +152,14 @@ class ArticleController extends Controller
             $request->merge(['website_ids' => $article->websites->modelKeys()]);
         }
 
-        [$data, $websiteIds, $layout] = $this->data($request, $article);
+        $schedule = $article->publicationSchedule;
+        $formArticle = clone $article;
+        if ($schedule) {
+            $this->ensureWebsiteAccess($schedule->website_ids);
+            $this->authorizeWebsitePermission('update_article', $schedule->website_ids);
+            $formArticle->fill($schedule->article_data);
+        }
+        [$data, $websiteIds, $layout, $publishAt] = $this->data($request, $article, $formArticle);
         $this->ensureWebsiteAccess($websiteIds);
         $this->authorizeWebsitePermission('update_article', $article->websites->modelKeys());
         $this->authorizeWebsitePermission('update_article', $websiteIds);
@@ -144,52 +168,37 @@ class ArticleController extends Controller
             $this->authorizeWebsitePermission('publish_article', $websiteIds);
         }
         $layout = $this->withInternalLinks($request, $layout, $websiteIds, $data['title'], $article->id);
-        $publication = $data + (isset($layout['links']) ? ['internal_links' => $layout['links']] : []);
-        $commit = null;
-        $sourceMatched = false;
-        $souvenir = $article->websites->firstWhere('domain', 'souvenirpernikahan.web.id');
-        if ($souvenir && $article->source_url && $article->status === 'published') {
-            if ($article->websites->count() !== 1 || count($websiteIds) !== 1 || (int) $websiteIds[0] !== $souvenir->id) return back()->withInput()->withErrors(['website_ids' => 'Artikel terhubung ke beberapa website; sinkronisasi dibatalkan.']);
-            $this->authorizeWebsitePermission('publish_article', [$souvenir->id]);
-            try {
-                $commit = $onlineEdit->publish($article, $souvenir, $publication, $request->file('cover_image'));
-            } catch (DomainException $error) {
-                return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
-            }
-        } elseif (! $article->source_url && $data['status'] === 'published') {
-            $target = SouvenirContentCreate::target($websiteIds);
-            if ($target) {
-                if (count($websiteIds) !== 1) {
-                    return back()->withInput()->withErrors(['website_ids' => 'Publikasikan ke satu website per pengiriman.']);
-                }
-                try {
-                    $commit = $onlineCreate->publish('articles', $publication, $target, $this->coverForPublication($request, $article->cover_image));
-                    $data['source_url'] = SouvenirContentCreate::sourceUrl($target, 'articles', $data['slug']);
-                } catch (DomainException $error) {
-                    return back()->withInput()->withErrors(['online_create' => $error->getMessage()]);
-                }
-            }
-        } elseif ($article->source_url && ! $souvenir) {
-            try {
-                $result = $onlineCreate->changeManaged($article, $request->user(), $publication, $request->file('cover_image'), $websiteIds);
-                $commit = $result['commit_sha'] ?? null;
-                $sourceMatched = $result !== null && $commit === null;
-            } catch (DomainException $error) {
-                return back()->withInput()->withErrors(['online_edit' => $error->getMessage()]);
-            }
+        if ($publishAt) {
+            $data += ['cover_image' => $formArticle->cover_image];
+
+            return $this->saveSchedule($request, $publisher, $data, $layout, $websiteIds, $publishAt, $selectedWebsite?->id, $article);
         }
-        $data += $this->coverAttributes($request, 'articles');
+
+        $publication = $data + (isset($layout['links']) ? ['internal_links' => $layout['links']] : []);
+        try {
+            $image = $request->file('cover_image');
+            if ($data['status'] === 'published' && ($formArticle->cover_image !== $article->cover_image
+                || (! $article->source_url && SouvenirContentCreate::target($websiteIds)))) {
+                $image = $this->coverForPublication($request, $formArticle->cover_image);
+            }
+            $result = $publisher->send($request->user(), $publication, $websiteIds, $image, $article);
+        } catch (DomainException $error) {
+            return back()->withInput()->withErrors([$article->source_url ? 'online_edit' : 'online_create' => $error->getMessage()]);
+        }
+        $data += isset($result['source_url']) ? ['source_url' => $result['source_url']] : [];
+        $data += $this->coverAttributes($request, 'articles') + ['cover_image' => $formArticle->cover_image];
         $this->saveWithLayout($data, $layout, function (array $data) use ($article, $websiteIds, $selectedWebsite) {
             $article->update($data);
             if (! $selectedWebsite) {
                 $article->websites()->sync($websiteIds);
             }
+            $article->publicationSchedule()->delete();
             $this->recordActivity('update', $article, "Memperbarui artikel {$article->title}.");
         });
 
         $message = match (true) {
-            $commit !== null => 'Artikel diperbarui dan dikirim ke GitHub. Deployment website belum diverifikasi.',
-            $sourceMatched => 'Artikel tersimpan. Data publik sudah sesuai dengan versi di GitHub.',
+            ($result['commit_sha'] ?? null) !== null => 'Artikel diperbarui dan dikirim ke GitHub. Deployment website belum diverifikasi.',
+            $result !== [] => 'Artikel tersimpan. Data publik sudah sesuai dengan versi di GitHub.',
             default => 'Artikel diperbarui di SAKA.',
         };
 
@@ -198,6 +207,33 @@ class ArticleController extends Controller
     }
 
     public function destroy(Request $request, Article $article, SouvenirProductDeletion $onlineDeletion, SouvenirContentCreate $onlineCreate)
+    {
+        return DB::transaction(fn () => $this->destroyLocked(
+            $request, Article::query()->lockForUpdate()->findOrFail($article->id), $onlineDeletion, $onlineCreate
+        ));
+    }
+
+    public function cancelSchedule(Request $request, Article $article)
+    {
+        return DB::transaction(function () use ($request, $article) {
+            $article = Article::query()->lockForUpdate()->findOrFail($article->id);
+            $websites = $this->availableWebsites();
+            $selectedWebsite = $this->selectedWebsite($request, $websites);
+            $this->ensureContentAccess($article, $websites, $selectedWebsite);
+            $this->authorizeWebsitePermission('update_article', $article->websites->modelKeys());
+            $schedule = $article->publicationSchedule;
+            if ($schedule) {
+                $this->authorizeWebsitePermission('update_article', $schedule->website_ids);
+                $schedule->delete();
+                $this->recordActivity('update', $article, "Membatalkan jadwal publikasi {$article->title}.");
+            }
+
+            return redirect()->route('articles.edit', ['article' => $article] + ($selectedWebsite ? ['website' => $selectedWebsite->id] : []))
+                ->with('success', $schedule ? 'Jadwal publikasi dibatalkan.' : 'Artikel ini sudah tidak memiliki jadwal.');
+        });
+    }
+
+    private function destroyLocked(Request $request, Article $article, SouvenirProductDeletion $onlineDeletion, SouvenirContentCreate $onlineCreate)
     {
         $websites = $this->availableWebsites();
         $selectedWebsite = $this->selectedWebsite($request, $websites);
@@ -237,7 +273,7 @@ class ArticleController extends Controller
             : 'Artikel berhasil dihapus dari SAKA.');
     }
 
-    private function data(Request $request, ?Article $article = null): array
+    private function data(Request $request, ?Article $article = null, ?Article $formArticle = null): array
     {
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:180'],
@@ -248,21 +284,76 @@ class ArticleController extends Controller
             'cover_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'meta_title' => ['nullable', 'string', 'max:180'],
             'meta_description' => ['nullable', 'string', 'max:300'],
-            'status' => ['required', Rule::in(['draft', 'published'])],
+            'status' => ['required', Rule::in(['draft', 'published', 'scheduled'])],
             'published_at' => ['nullable', 'date'],
+            'scheduled_at' => ['required_if:status,scheduled', 'nullable', 'date_format:Y-m-d\TH:i'],
             'website_ids' => ['required', 'array', 'min:1'],
             'website_ids.*' => ['integer', 'exists:websites,id'],
         ]);
 
-        $data = collect($validated)->except(['website_ids', 'cover_image'])->all();
+        $data = collect($validated)->except(['website_ids', 'cover_image', 'scheduled_at'])->all();
         $data['slug'] = $this->uniqueSlug($validated['slug'] ?? $article?->slug ?? $validated['title'], $article?->id);
-        $data['published_at'] = $data['status'] === 'published' ? ($data['published_at'] ?? $article?->published_at ?? now()) : null;
-        $layout = ArticleLayout::fromRequest($request, $data['content'], $article);
+        $publishAt = null;
+        $publishedDate = $data['published_at'] ?? $article?->published_at ?? now();
+        if ($data['status'] === 'scheduled') {
+            $publishAt = Carbon::parse($validated['scheduled_at'], 'Asia/Jakarta')->setTimezone(config('app.timezone'));
+            if (! $publishAt->isFuture()) {
+                throw ValidationException::withMessages(['scheduled_at' => 'Pilih jadwal terbit yang masih akan datang.']);
+            }
+            $data['status'] = 'published';
+        } elseif ($data['status'] === 'published' && Carbon::parse($publishedDate)->isFuture()) {
+            $publishAt = Carbon::parse($publishedDate)->setTimezone(config('app.timezone'));
+        }
+        if ($publishAt) {
+            $publishedDate = $article?->status === 'published' && ! $article->published_at?->isFuture()
+                ? $article->published_at
+                : $publishAt;
+        }
+        $data['published_at'] = $data['status'] === 'published' ? $publishedDate : null;
+        $layout = ArticleLayout::fromRequest($request, $data['content'], $formArticle ?? $article);
         if ($layout !== null) {
             $data['content'] = ArticleLayout::plainText($layout);
         }
 
-        return [$data, $validated['website_ids'], $layout];
+        return [$data, $validated['website_ids'], $layout, $publishAt];
+    }
+
+    private function saveSchedule(
+        Request $request, ArticlePublisher $publisher, array $data, ?array $layout, array $websiteIds,
+        Carbon $publishAt, ?int $selectedWebsiteId, ?Article $article = null,
+    ) {
+        try {
+            $publisher->validateSchedule($data, $websiteIds, $article);
+        } catch (DomainException $error) {
+            return back()->withInput()->withErrors(['scheduled_at' => $error->getMessage()]);
+        }
+
+        $data = array_replace($data, $this->coverAttributes($request, 'articles'));
+        $data['published_at'] = $data['published_at'] === null
+            ? null
+            : Carbon::parse($data['published_at'])->setTimezone(config('app.timezone'))->toDateTimeString();
+        $this->saveWithLayout($data, $layout, function (array $data) use ($request, $websiteIds, $publishAt, $article) {
+            $article ??= new Article;
+            if ($article->status !== 'published') {
+                $article->fill(array_replace($data, ['status' => 'draft', 'published_at' => null]))->save();
+                $article->websites()->sync($websiteIds);
+            }
+
+            $article->publicationSchedule()->updateOrCreate([], [
+                'user_id' => $request->user()->id,
+                'publication_key' => (string) Str::uuid(),
+                'base_version' => ArticleSchedule::versionOf($article->refresh()),
+                'article_data' => $data,
+                'website_ids' => array_map('intval', $websiteIds),
+                'publish_at' => $publishAt,
+                'retry_at' => null,
+                'last_error' => null,
+            ]);
+            $this->recordActivity('update', $article, "Menjadwalkan publikasi {$data['title']}.");
+        });
+
+        return redirect()->route('articles.index', $selectedWebsiteId ? ['website' => $selectedWebsiteId] : [])
+            ->with('success', 'Publikasi artikel dijadwalkan untuk '.$publishAt->copy()->setTimezone('Asia/Jakarta')->format('d/m/Y H:i').' WIB.');
     }
 
     private function saveWithLayout(array $data, ?array $layout, \Closure $save): void

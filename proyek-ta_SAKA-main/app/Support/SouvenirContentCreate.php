@@ -98,7 +98,7 @@ class SouvenirContentCreate
             unset($manifest[$type][$slug]);
         } else {
             if ($type === 'articles' && \Illuminate\Support\Carbon::parse($changes['published_at'])->isFuture()) {
-                throw new DomainException('Publikasi terjadwal belum didukung.');
+                throw new DomainException('Waktu publikasi artikel belum tiba.');
             }
             $item = $manifest[$type][$slug];
             $fields = $type === 'products' ? ['name', 'description'] : ['title', 'excerpt', 'content', 'meta_title', 'meta_description'];
@@ -211,7 +211,7 @@ class SouvenirContentCreate
     private function editLegacyArticle(Article $article, string $slug, array $changes, ?UploadedFile $image, \App\Models\WebsiteRepository $repo, array $manifest, string $sha): ?string
     {
         if (\Illuminate\Support\Carbon::parse($changes['published_at'])->isFuture()) {
-            throw new DomainException('Publikasi terjadwal belum didukung.');
+            throw new DomainException('Waktu publikasi artikel belum tiba.');
         }
         $edit = [];
         foreach (['title', 'excerpt', 'content', 'meta_title', 'meta_description'] as $field) {
@@ -242,7 +242,7 @@ class SouvenirContentCreate
     }
 
     /** Request static publication; a GitHub commit does not prove deployment. */
-    public function publish(string $type, array $data, Website $website, ?UploadedFile $image): string
+    public function publish(string $type, array $data, Website $website, ?UploadedFile $image): ?string
     {
         if (! in_array($type, ['products', 'articles'], true)) throw new DomainException('Jenis konten tidak didukung.');
         $repo = $website->repository;
@@ -258,7 +258,7 @@ class SouvenirContentCreate
         $slug = $data['slug'] ?? '';
         if (! is_string($slug) || ! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug)) throw new DomainException('URL konten tidak valid.');
         if ($type === 'articles' && ! empty($data['published_at']) && \Illuminate\Support\Carbon::parse($data['published_at'])->isFuture()) {
-            throw new DomainException('Publikasi terjadwal belum didukung; simpan sebagai draft terlebih dahulu.');
+            throw new DomainException('Waktu publikasi artikel belum tiba.');
         }
         $file = $this->github->readFile($repo, 'saka-created-content.json');
         $builder = $this->github->readFile($repo, $wedding ? 'scripts/saka-created-content.cjs' : 'scripts/saka-static-content.cjs');
@@ -273,6 +273,10 @@ class SouvenirContentCreate
         if (! is_array($manifest) || ($manifest['version'] ?? null) !== 1 || ! isset($manifest['products'], $manifest['articles']) || ! is_array($manifest['products']) || ! is_array($manifest['articles'])
             || ! is_array($deletedData) || ($deletedData['version'] ?? null) !== 1 || ! isset($deletedData['slugs']) || ! is_array($deletedData['slugs'])) {
             throw new DomainException('Format data konten GitHub tidak valid.');
+        }
+        $publicationKey = $type === 'articles' ? ($data['publication_key'] ?? null) : null;
+        if ($publicationKey && ($manifest[$type][$slug]['publication_key'] ?? null) === $publicationKey) {
+            return null;
         }
         $folder = $type === 'products' ? $profile['products'] : 'blog';
         if (in_array($slug, ['index', 'blog', 'paket', 'produk'], true) || isset($manifest[$type][$slug]) || in_array($slug, $deletedData['slugs'], true)
@@ -289,6 +293,9 @@ class SouvenirContentCreate
             }
         } else {
             $item = ['title' => (string) ($data['title'] ?? ''), 'excerpt' => (string) ($data['excerpt'] ?? ''), 'content' => (string) ($data['content'] ?? '')];
+            if ($publicationKey) {
+                $item['publication_key'] = $publicationKey;
+            }
             if (! empty($data['internal_links'])) {
                 if (! str_contains($builder['content'], 'saka-article-links.cjs')) {
                     throw new DomainException('Internal link belum aktif di website ini. Simpan artikel sebagai draft untuk sementara.');

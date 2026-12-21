@@ -15,6 +15,23 @@ class ArticleLayoutTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_the_article_list_shows_the_indonesian_publication_date(): void
+    {
+        Article::create([
+            'title' => 'Artikel Goodie Bag',
+            'slug' => 'artikel-goodie-bag',
+            'content' => 'Isi artikel.',
+            'status' => 'published',
+            'published_at' => '2026-12-20 17:00:00',
+        ]);
+
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']))
+            ->get(route('articles.index'))
+            ->assertOk()
+            ->assertSee('<time datetime="2026-12-21">21 Desember 2026</time>', false)
+            ->assertDontSee('20 Desember 2026');
+    }
+
     public function test_article_sections_and_photo_survive_saving_and_reordering(): void
     {
         Storage::fake('public');

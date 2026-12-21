@@ -64,6 +64,19 @@ php artisan saka:sync-articles --watch
 Di server yang sudah menjalankan `php artisan schedule:run` setiap menit,
 jadwal impor ikut berjalan.
 
+## Publikasi artikel terjadwal
+
+Pilih status **Terjadwal**, isi tanggal dan jam WIB, lalu simpan artikel.
+Untuk artikel yang sudah tayang, versi lama tampil sampai perubahan dikirim.
+Jadwal bisa dibatalkan dari halaman edit. Jika kiriman gagal, penyebabnya tampil
+di halaman edit dan SAKA mencoba lagi setelah lima menit.
+
+Jalankan `php artisan migrate` setelah memperbarui proyek. Pemeriksaan jadwal
+berjalan setiap menit lewat `php artisan serve` atau scheduler Laravel. Jika
+membuka SAKA melalui Laragon, jalankan `php artisan saka:publish-scheduled-articles --watch`
+dari folder aplikasi. Untuk website statis, artikel muncul setelah deployment
+website selesai memproses commit dari SAKA.
+
 ## Akun demo lokal
 
 | Peran | Email | Kata sandi |

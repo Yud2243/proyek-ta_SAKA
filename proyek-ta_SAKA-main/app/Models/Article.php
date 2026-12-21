@@ -40,4 +40,9 @@ class Article extends Model
     {
         return $this->belongsToMany(Website::class)->withTimestamps();
     }
+
+    public function publicationSchedule()
+    {
+        return $this->hasOne(ArticleSchedule::class);
+    }
 }

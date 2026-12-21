@@ -85,7 +85,14 @@ class SiteContentTest extends TestCase
         $this->assertSame([$site->id], $product->websites->modelKeys());
         $product->update(['cover_image' => 'products/tote-bag.jpg']);
         $this->get($index)->assertOk()
-            ->assertSeeInOrder(['class="ui-content-photo-list"', 'data-animated-content-photo', asset('storage/products/tote-bag.jpg')], false);
+            ->assertSeeInOrder([
+                'class="ui-catalog-gallery"',
+                'class="ui-catalog-card-cover"',
+                'data-animated-content-photo',
+                asset('storage/products/tote-bag.jpg'),
+                '>Tote bag</h2>',
+                route('products.edit', ['product' => $product] + $params),
+            ], false);
 
         $product->websites()->attach($other);
         $this->put(route('products.update', ['product' => $product] + $params), $data)->assertSessionHasNoErrors()->assertRedirect($index);

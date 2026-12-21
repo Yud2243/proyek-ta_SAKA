@@ -143,6 +143,28 @@
         background: linear-gradient(112deg, #f5fcff, #dcf1ff 62%, var(--saka-yellow-surface));
     }
 
+    .ui-page-title-with-image {
+        @apply relative isolate overflow-hidden border-violet-200/40 text-white;
+        min-height: clamp(7rem, 13vw, 10rem);
+        background: #241234;
+    }
+
+    .ui-page-title-with-image::after {
+        content: '';
+        @apply pointer-events-none absolute inset-0 -z-10;
+        background: linear-gradient(90deg, #190b2be8, #220d3bab);
+    }
+
+    @screen sm {
+        .ui-page-title-with-image::after {
+            background: linear-gradient(90deg, #190b2be8, #220d3bab 22rem, #220d3b25);
+        }
+    }
+
+    .ui-page-title-image {
+        @apply pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover;
+    }
+
     .ui-success-notice {
         @apply mb-5 flex min-w-0 items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold leading-6 text-emerald-950;
     }
@@ -256,20 +278,8 @@
         @apply overflow-hidden;
     }
 
-    .ui-catalog-panel {
-        overflow: clip;
-    }
-
     .ui-content-photo-row {
         @apply flex w-full min-w-0 flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4;
-    }
-
-    .ui-content-photo-list {
-        @apply relative grid aspect-[8/5] w-full shrink-0 place-items-center overflow-hidden rounded-2xl border border-sky-100 bg-sky-50 sm:w-32 lg:w-40;
-    }
-
-    .ui-catalog-layout {
-        container-type: inline-size;
     }
 
     .ui-catalog-scroll-blur {
@@ -280,159 +290,38 @@
         visibility: hidden;
     }
 
-    .ui-catalog-table {
-        @apply table-fixed;
-    }
-
-    .ui-catalog-col-price {
-        width: 18%;
-    }
-
-    .ui-catalog-col-website {
-        width: 13%;
-    }
-
-    .ui-catalog-col-status {
-        width: 7rem;
-    }
-
-    .ui-catalog-col-actions {
-        width: 9.5rem;
-    }
-
-    .ui-catalog-table :is(th, td) {
-        @apply px-3.5 py-3.5;
-    }
-
-    .ui-catalog-table :is(th, td):first-child {
-        @apply pl-5;
-    }
-
-    .ui-catalog-table .ui-catalog-actions {
-        @apply px-3 text-right;
-    }
-
-    .ui-catalog-product {
-        @apply grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-3.5;
-    }
-
-    .ui-catalog-product .ui-content-photo-list {
-        @apply rounded-xl;
-        width: clamp(5.75rem, 12cqw, 8.25rem);
-    }
-
-    .ui-catalog-product-name {
-        @apply break-words text-[0.9375rem] font-extrabold leading-snug text-slate-950;
-    }
-
-    .ui-catalog-product-meta {
-        @apply mt-1 block break-words text-xs font-medium leading-relaxed text-slate-500;
-    }
-
-    .ui-catalog-price-value {
-        @apply block break-words font-bold tabular-nums text-slate-900;
-    }
-
-    .ui-catalog-price-note,
-    .ui-catalog-website {
-        @apply break-words text-[0.8125rem] font-medium leading-snug text-slate-600;
-    }
-
-    @container (max-width: 46rem) {
-        .ui-catalog-table,
-        .ui-catalog-table tbody {
-            display: block;
-        }
-
-        .ui-catalog-table colgroup {
-            display: none;
-        }
-
-        .ui-catalog-table thead {
-            @apply sr-only;
-        }
-
-        .ui-catalog-table tbody tr {
-            @apply grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-3 px-4 py-4;
-            grid-template-areas: 'product product' 'price status' 'website actions';
-        }
-
-        .ui-catalog-table-scoped tbody tr {
-            grid-template-areas: 'product product' 'price status' 'actions actions';
-        }
-
-        .ui-catalog-table tbody :is(th, td),
-        .ui-catalog-table tbody :is(th, td):first-child,
-        .ui-catalog-table tbody .ui-catalog-actions {
-            padding: 0;
-        }
-
-        .ui-catalog-table tbody th.ui-catalog-product-cell:first-child {
-            grid-area: product;
-            @apply border-b border-sky-100 pb-3;
-        }
-
-        .ui-catalog-product .ui-content-photo-list {
-            width: 5.75rem;
-        }
-
-        .ui-catalog-price {
-            grid-area: price;
-        }
-
-        .ui-catalog-website {
-            grid-area: website;
-            align-self: center;
-        }
-
-        .ui-catalog-status {
-            grid-area: status;
-            justify-self: end;
-        }
-
-        .ui-catalog-actions {
-            grid-area: actions;
-            align-self: center;
-        }
-
-        .ui-catalog-table [data-label]::before {
-            @apply mb-0.5 block text-xs font-medium text-slate-500;
-            content: attr(data-label);
-        }
-    }
-
-    .ui-article-gallery {
-        --article-gap: 1rem;
+    :is(.ui-article-gallery, .ui-catalog-gallery) {
+        --card-gap: 1rem;
         @apply flex flex-wrap;
-        gap: var(--article-gap);
+        gap: var(--card-gap);
     }
 
-    .ui-article-card {
+    :is(.ui-article-card, .ui-catalog-card) {
         @apply flex min-w-0 flex-col overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm;
         flex: 1 1 100%;
     }
 
     @screen sm {
-        .ui-article-card {
-            flex-basis: calc((100% - var(--article-gap)) / 2);
+        :is(.ui-article-card, .ui-catalog-card) {
+            flex-basis: calc((100% - var(--card-gap)) / 2);
         }
     }
 
     @screen xl {
-        .ui-article-card {
-            flex-basis: calc((100% - 2 * var(--article-gap)) / 3);
+        :is(.ui-article-card, .ui-catalog-card) {
+            flex-basis: calc((100% - 2 * var(--card-gap)) / 3);
         }
     }
 
-    .ui-article-card-cover {
+    :is(.ui-article-card-cover, .ui-catalog-card-cover) {
         @apply relative grid aspect-[4/5] max-h-[28rem] w-full shrink-0 place-items-center overflow-hidden bg-sky-50;
     }
 
-    :is(.ui-content-photo-list, .ui-article-card-cover) :is(img, .ui-content-photo-motion) {
+    :is(.ui-article-card-cover, .ui-catalog-card-cover) :is(img, .ui-content-photo-motion) {
         @apply absolute inset-0 h-full w-full;
     }
 
-    :is(.ui-content-photo-list, .ui-article-card-cover) img {
+    :is(.ui-article-card-cover, .ui-catalog-card-cover) img {
         @apply object-cover;
     }
 
@@ -440,7 +329,7 @@
         @apply flex flex-wrap items-center justify-center gap-3 border-t border-sky-100 bg-white px-4 py-3 sm:justify-between;
     }
 
-    .ui-article-gallery + .ui-pagination {
+    :is(.ui-article-gallery, .ui-catalog-layout) + .ui-pagination {
         @apply mt-4 rounded-2xl border border-sky-100;
     }
 

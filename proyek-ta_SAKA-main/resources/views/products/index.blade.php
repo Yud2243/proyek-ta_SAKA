@@ -1,6 +1,7 @@
 @extends('layouts.app')
 
 @section('title', 'Katalog produk')
+@section('heading-image', asset('images/catalog-background.webp'))
 
 @push('page-scripts')
     @vite('resources/js/content-photos.jsx')
@@ -19,9 +20,9 @@
         </nav>
     @endif
 
-    <section class="ui-panel ui-list-panel ui-catalog-panel" aria-label="Daftar produk">
+    <section aria-label="Daftar produk">
         @if($products->isEmpty())
-            <div class="px-5 py-12 text-center">
+            <div class="ui-panel px-5 py-12 text-center">
                 @if($sourceCatalogUrl)
                     <p class="text-base font-extrabold text-slate-900">Katalog website belum dimuat ke SAKA.</p>
                 @else
@@ -31,60 +32,40 @@
             </div>
         @else
             <div class="ui-catalog-layout">
-                <table @class(['ui-table ui-catalog-table', 'ui-catalog-table-scoped' => $selectedWebsite]) role="table">
-                    <colgroup>
-                        <col>
-                        <col class="ui-catalog-col-price">
-                        @unless($selectedWebsite)<col class="ui-catalog-col-website">@endunless
-                        <col class="ui-catalog-col-status">
-                        <col class="ui-catalog-col-actions">
-                    </colgroup>
-                    <thead>
-                        <tr>
-                            <th scope="col">Produk</th>
-                            <th scope="col">Harga</th>
-                            @unless($selectedWebsite)<th scope="col">Website</th>@endunless
-                            <th scope="col">Status</th>
-                            <th scope="col" class="ui-catalog-actions">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($products as $product)
-                            <tr>
-                                <th scope="row" class="ui-catalog-product-cell">
-                                    <div class="ui-catalog-product">
-                                        <x-content-photo :path="$product->cover_image" placeholder="◫" class="ui-content-photo-list" />
-                                        <div class="min-w-0">
-                                            <p class="ui-catalog-product-name">{{ $product->name }}</p>
-                                            <p class="ui-catalog-product-meta">{{ $product->category ?: 'Tanpa kategori' }} @if($product->sku) · {{ $product->sku }} @endif</p>
-                                            @if($sourceCatalogUrl)
-                                                @include('partials.original-page', ['sourceUrl' => $product->source_url])
-                                            @endif
-                                            @if($selectedWebsite?->hasLocalPreview() && $product->status === 'published')
-                                                <a href="{{ route('sites.preview', ['site' => $selectedWebsite->slug, 'type' => 'produk', 'slug' => $product->slug]) }}" class="ui-link mt-1">Lihat pratinjau <span aria-hidden="true">↗</span></a>
-                                            @endif
-                                        </div>
-                                    </div>
-                                </th>
-                                <td data-label="Harga" class="ui-catalog-price">
-                                    @php($showInternalPrice = !$sourceCatalogUrl && $canViewInternalPrice && $product->public_price === null && !$product->public_price_label && $product->price !== null)
-                                    @php($hasNumericPrice = $showInternalPrice || $product->public_price !== null)
-                                    <span @class(['ui-catalog-price-value', 'ui-catalog-price-note' => !$hasNumericPrice])>
-                                        @include('partials.preview-price', ['product' => $product, 'useInternalPrice' => $showInternalPrice])
-                                    </span>
-                                    @if($showInternalPrice)<small class="ui-catalog-product-meta">Harga internal</small>@endif
-                                </td>
-                                @unless($selectedWebsite)
-                                    <td data-label="Website" class="ui-catalog-website">{{ $product->websites->pluck('name')->join(', ') ?: '—' }}</td>
-                                @endunless
-                                <td class="ui-catalog-status">
+                <ul class="ui-catalog-gallery" role="list">
+                    @foreach($products as $product)
+                        <li class="ui-catalog-card">
+                            <x-content-photo :path="$product->cover_image" placeholder="◫" class="ui-catalog-card-cover" />
+                            <div class="flex-1 space-y-2 px-4 pb-3 pt-4">
+                                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
                                     <span class="ui-pill {{ $product->status === 'published' ? 'ui-pill-active' : 'ui-pill-draft' }}"><span class="ui-dot" aria-hidden="true"></span>{{ $product->status === 'published' ? 'Publikasi' : 'Draft' }}</span>
-                                </td>
-                                <td class="ui-catalog-actions">@include('partials.content-actions', ['item' => $product, 'resource' => 'products', 'parameter' => 'product', 'label' => 'produk'])</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
+                                    <span class="min-w-0 break-words">{{ $product->category ?: 'Tanpa kategori' }} @if($product->sku) · {{ $product->sku }} @endif</span>
+                                </div>
+                                <h2 class="break-words text-lg font-extrabold leading-snug text-slate-950">{{ $product->name }}</h2>
+                                @php($showInternalPrice = !$sourceCatalogUrl && $canViewInternalPrice && $product->public_price === null && !$product->public_price_label && $product->price !== null)
+                                @php($hasNumericPrice = $showInternalPrice || $product->public_price !== null)
+                                <div class="break-words">
+                                    <p @class(['font-bold tabular-nums text-slate-900' => $hasNumericPrice, 'text-sm font-medium text-slate-600' => !$hasNumericPrice])>
+                                        @include('partials.preview-price', ['product' => $product, 'useInternalPrice' => $showInternalPrice])
+                                    </p>
+                                    @if($showInternalPrice)<p class="text-xs text-slate-600">Harga internal</p>@endif
+                                </div>
+                                @unless($selectedWebsite)
+                                    <p class="break-words text-xs text-slate-600">{{ $product->websites->pluck('name')->join(', ') ?: '—' }}</p>
+                                @endunless
+                            </div>
+                            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-sky-100 px-4 py-2.5">
+                                @if($sourceCatalogUrl)
+                                    @include('partials.original-page', ['sourceUrl' => $product->source_url])
+                                @endif
+                                @if($selectedWebsite?->hasLocalPreview() && $product->status === 'published')
+                                    <a href="{{ route('sites.preview', ['site' => $selectedWebsite->slug, 'type' => 'produk', 'slug' => $product->slug]) }}" class="ui-link">Lihat pratinjau <span aria-hidden="true">↗</span></a>
+                                @endif
+                                @include('partials.content-actions', ['item' => $product, 'resource' => 'products', 'parameter' => 'product', 'label' => 'produk'])
+                            </div>
+                        </li>
+                    @endforeach
+                </ul>
                 <div class="ui-catalog-scroll-blur" data-catalog-scroll-blur></div>
             </div>
             {{ $products->onEachSide(1)->links('partials.content-pagination') }}

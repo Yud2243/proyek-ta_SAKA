@@ -64,7 +64,12 @@
 
         <main id="main-content" tabindex="-1" class="mx-auto max-w-[88rem] px-4 py-6 focus:outline-none sm:px-8 sm:py-8">
             @unless(View::hasSection('custom-heading'))
-                <h1 class="ui-page-title">@yield('title', 'Dashboard')</h1>
+                <h1 @class(['ui-page-title', 'ui-page-title-with-image' => View::hasSection('heading-image')])>
+                    @hasSection('heading-image')
+                        <img class="ui-page-title-image" src="@yield('heading-image')" alt="" decoding="async">
+                    @endif
+                    @yield('title', 'Dashboard')
+                </h1>
             @endunless
             @if(session('success'))
                 <div role="status" class="ui-success-notice">

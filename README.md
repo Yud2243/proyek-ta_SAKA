@@ -2,11 +2,20 @@
 
 Dashboard terpusat untuk mengelola katalog produk dan artikel pada website SAKA. Aplikasi ini dibangun dengan Laravel 10, Blade, Tailwind CSS, MySQL, dan REST API.
 
+Catatan arsitektur dan status kebutuhan tersedia di [PROJECT_CONTEXT.md](./proyek-ta_SAKA-main/PROJECT_CONTEXT.md),
+[TASKS.md](./proyek-ta_SAKA-main/TASKS.md), dan [docs/system-design.md](./proyek-ta_SAKA-main/docs/system-design.md).
+Dokumen tersebut menandai fitur yang belum selesai secara eksplisit; integrasi
+GitHub saat ini belum memverifikasi keberhasilan deployment website.
+
 ## Fitur
 
 - Login berbasis peran: **Super Admin** dan **Admin**.
-- CRUD website beserta API key untuk integrasi.
+- CRUD website beserta API key untuk integrasi dan konfigurasi repository GitHub
+  khusus Super Admin (owner, repository, branch, folder konten/media, dan mapping
+  field JSON). Token GitHub tidak pernah dimasukkan ke formulir atau dikirim ke
+  browser.
 - CRUD produk: harga, deskripsi, foto utama, status, dan relasi ke satu atau beberapa website.
+- Harga katalog dipisah menjadi harga internal dan harga publik; API website hanya mengirim harga publik.
 - CRUD artikel: konten, thumbnail, status publikasi, tanggal publikasi, serta metadata SEO.
 - Pengaturan akses Admin per website.
 - Riwayat aktivitas pengguna.
@@ -14,32 +23,93 @@ Dashboard terpusat untuk mengelola katalog produk dan artikel pada website SAKA.
 
 ## Menjalankan aplikasi
 
+Buka terminal dari root repo, kemudian masuk ke folder aplikasi.
+
+```powershell
+cd .\proyek-ta_SAKA-main
+```
+
 1. Jalankan `composer install` dan `npm ci`. Buat database MySQL `saka_hub`,
    salin `.env.example` menjadi `.env`, lalu sesuaikan konfigurasi MySQL lokal
    dan jalankan `php artisan key:generate`.
 2. Jalankan migrasi, buat akun demo lokal, dan hubungkan penyimpanan foto:
 
    ```powershell
-   C:\laragon\bin\php\php-8.1.10-Win32-vs16-x64\php.exe artisan migrate --seed
-   C:\laragon\bin\php\php-8.1.10-Win32-vs16-x64\php.exe artisan storage:link
+   php artisan migrate --seed
+   php artisan storage:link
    ```
 
-3. Buat file CSS dan JavaScript yang disajikan langsung oleh Laravel:
+3. Untuk pengembangan aset Tailwind:
 
    ```powershell
-   npm run build
+   npm run dev
    ```
 
-   Jalankan lagi setelah mengubah CSS, JavaScript, atau kelas Tailwind di Blade.
-   Untuk pengembangan dengan pembaruan otomatis, atur `SAKA_VITE_HMR=true` di
-   `.env` lokal dan jalankan `npm run dev`. Kembalikan ke `false` untuk memakai
-   file build dari Laragon.
+   Atau buat aset produksi dengan `npm run build`.
 
 4. Buka domain proyek melalui Laragon, atau jalankan:
 
    ```powershell
-   C:\laragon\bin\php\php-8.1.10-Win32-vs16-x64\php.exe artisan serve
+   php artisan serve --host=127.0.0.1 --port=8001
    ```
+
+## Impor otomatis artikel
+
+Di lingkungan lokal, `php artisan serve` langsung memeriksa artikel baru
+dan mengulang pemeriksaan setiap menit selama server berjalan. Artikel
+diambil setelah halaman publik bisa dibuka. Saat sebuah website mulai
+dipantau, SAKA mencatat alamat artikelnya untuk menghindari duplikat.
+Tanggal artikel yang sudah terhubung juga diperiksa berkala dari halaman
+publik. Artikel terbaru diperiksa lebih dulu dan artikel lama diperiksa
+bergiliran. Jadwal yang tersimpan di SAKA mengikuti waktu yang dipilih di editor.
+
+Jika membuka SAKA melalui Laragon, jalankan pemantau artikel dari folder
+aplikasi SAKA di terminal PowerShell.
+
+```powershell
+php artisan saka:sync-articles --watch
+```
+
+Di server yang sudah menjalankan `php artisan schedule:run` setiap menit,
+jadwal impor ikut berjalan.
+
+## Impor Totebag
+
+Dari folder aplikasi, jalankan `php artisan saka:import-totebag` untuk
+menautkan repo Totebag dan mengisi produk, foto, serta artikel publik yang belum
+ada. Perintah ini melewati entri yang sudah ada, sehingga bisa dijalankan ulang.
+Publikasi ke Totebag memerlukan adaptor untuk katalog dan deployment website.
+
+## Publikasi artikel terjadwal
+
+Pilih status **Terjadwal**, isi tanggal dan jam WIB, lalu simpan artikel.
+Untuk artikel yang sudah tayang di website statis yang mendukungnya, SAKA
+meminta deployment untuk menyembunyikan artikel sementara dan menayangkannya
+kembali saat jadwal tiba. Membatalkan jadwal mengembalikan versi yang sudah tayang.
+Jadwal bisa dibatalkan dari halaman edit. Jika kiriman gagal, penyebabnya tampil
+di halaman edit dan SAKA mencoba lagi setelah lima menit.
+
+Jalankan `php artisan migrate` setelah memperbarui proyek. Pemeriksaan jadwal
+berjalan setiap menit lewat `php artisan serve` atau scheduler Laravel. Jika
+membuka SAKA melalui Laragon, jalankan `php artisan saka:publish-scheduled-articles --watch`
+dari folder aplikasi. Untuk website statis, artikel muncul setelah deployment
+website selesai memproses commit dari SAKA.
+
+## Template artikel lengkap
+
+Form artikel baru menyiapkan profil penulis, keterangan foto sampul,
+poin ringkasan, daftar isi, FAQ, kesimpulan, ajakan bertindak, dan tautan terkait.
+Pilih **Pakai tabel** untuk menambah blok tabel. Pilih **Tanpa tabel** untuk
+menyimpan artikel tanpa tabel. Format tabel memakai tanda `|` di antara sel.
+
+Publikasi mengirim struktur artikel ke GitHub. Build website menerbitkan HTML,
+canonical, JSON-LD `BlogPosting` dan `BreadcrumbList`, serta menambahkan URL
+artikel ke sitemap. Google dapat menemukan URL melalui sitemap properti
+website di Search Console.
+
+Untuk website yang baru tersambung, periksa adaptor dengan
+`php artisan saka:install-article-template nama-domain`. Tambahkan `--apply`
+untuk memasangnya pada repo tujuan.
 
 ## Akun demo lokal
 
@@ -67,11 +137,6 @@ lokal dan melewati konten yang sudah terdaftar. Dari dashboard, pilih website
 dan buka **Pratinjau lokal** untuk memeriksa konten terbit. Contoh sambungan
 untuk situs publik ada di [folder pilot Vercel](integrations/souvenir-pilot/README.md).
 
-Pada **Website → Edit → Repo GitHub**, Super Admin bisa menyimpan pemilik repo, nama,
-cabang, dan folder konten lalu mengecek akses baca. Repo publik dapat diperiksa
-tanpa token. Untuk repo privat yang diizinkan, konfigurasi `GITHUB_TOKEN` di
-lingkungan server. Pemeriksaan ini hanya mengambil daftar file.
-
 ## API katalog
 
 ### API dashboard CMS
@@ -96,10 +161,19 @@ DELETE /api/v1/websites/{website-slug}/products/{product-id}
 
 GET    /api/v1/websites/{website-slug}/articles
 POST   /api/v1/websites/{website-slug}/articles
+POST   /api/v1/websites/{website-slug}/articles/{article-id}/publish
 GET    /api/v1/websites/{website-slug}/articles/{article-id}
 PUT    /api/v1/websites/{website-slug}/articles/{article-id}
 DELETE /api/v1/websites/{website-slug}/articles/{article-id}
 POST   /api/v1/websites/{website-slug}/articles/import-markdown
+
+PUT    /api/v1/websites/{website-slug}/admins/{user-id}/permissions
+DELETE /api/v1/websites/{website-slug}/admins/{user-id}
+GET    /api/v1/websites/{website-slug}/repository
+PUT    /api/v1/websites/{website-slug}/repository
+GET    /api/v1/websites/{website-slug}/repository/json?path=products/catalog.json
+PUT    /api/v1/websites/{website-slug}/repository/json
+POST   /api/v1/websites/{website-slug}/repository/images
 ```
 
 Contoh login:
@@ -112,12 +186,27 @@ Contoh login:
 ```
 
 Gunakan `Authorization: Bearer {access_token}` untuk endpoint lainnya.
-Admin hanya dapat melihat website yang diberikan kepadanya; akses website
-diperiksa di backend. Admin dapat mengelola konten sebagai draft, sedangkan
-perubahan harga dan status publikasi hanya dapat dilakukan Super Admin. Field
-harga tidak dikirim pada respons API untuk Admin. Perubahan oleh Admin pada
-konten yang sebelumnya sudah tayang otomatis mengubahnya kembali menjadi draft.
-Super Admin dapat mengelola semua website aktif.
+Super Admin mengatur permission Admin per website lewat halaman Pengguna &
+akses atau endpoint permissions.
+Permission yang tersedia: `view_website`, `read_catalog`, `create_product`,
+`update_product`, `delete_product`, `view_internal_price`, `update_price`,
+`upload_product_image`, `read_json`, `read_article`, `create_article`,
+`update_article`, `delete_article`, `import_markdown`, `upload_article_image`,
+`publish_catalog`, `publish_article`, dan `view_own_activity`. Permission dicek
+di backend dashboard dan API; akses Admin yang belum diberi permission ditolak.
+
+Admin tanpa `view_internal_price` tidak menerima harga pada payload produk.
+JSON Reader menyamarkan field harga dan tidak mengirim `raw_json` untuk Admin
+tanpa permission harga. Admin tanpa `publish_catalog` atau `publish_article`
+hanya dapat menyimpan draft; edit konten yang sudah tayang mengembalikannya ke
+draft. Super Admin memperoleh semua permission dan dapat memilih semua website
+aktif.
+
+Produk menyimpan `price`/`price_max` sebagai harga internal dan
+`public_price`/`public_price_max` sebagai harga yang boleh ditampilkan website.
+API website dan pratinjau lokal hanya menggunakan harga publik. Migrasi harga
+publik baru tidak menyalin nilai harga lama; Super Admin harus mengisi harga
+publik secara sengaja agar data internal lama tidak terpublikasi otomatis.
 
 Endpoint katalog produk dan artikel menerima `search`, `category`, `status`,
 dan `per_page` (maksimum 100). Upload cover menggunakan field multipart
@@ -125,6 +214,44 @@ dan `per_page` (maksimum 100). Upload cover menggunakan field multipart
 Import Markdown menerima satu atau beberapa file `.md`, `.markdown`, atau `.txt`
 pada field `files[]`. Artikel hasil impor selalu berstatus draft dan slug
 duplikat ditolak.
+
+Konfigurasi repository GitHub (owner, repository, branch, folder katalog, dan
+folder artikel serta `field_mapping`) hanya dapat diubah Super Admin.
+`image_directory` juga dikonfigurasi per repository; endpoint unggah memakai
+subfolder `products` atau `articles`, nama file acak, validasi tipe/ukuran, dan
+permission upload terkait. Respons memberikan path dan URL GitHub untuk
+direferensikan oleh konten. Commit gambar tetap berstatus live `unverified`.
+`field_mapping` memakai nama field internal sebagai key dan path bertitik pada
+JSON sumber sebagai value, misalnya `{"name":"display.title","price":"pricing.amount"}`.
+JSON Reader mengembalikan `mapped_products` selain konten asli, sehingga field
+yang tidak dikelola tetap tersedia. Admin tanpa izin harga tidak menerima field
+harga hasil mapping maupun nilai sumbernya. Token GitHub disimpan sebagai
+environment variable di server dan tidak dikirim ke klien. JSON
+Reader hanya menerima file `.json` di dalam folder katalog yang dikonfigurasi.
+JSON publishing memeriksa SHA terbaru sebelum commit dan mengembalikan konflik
+`409` bila file berubah. Respons `202` menandakan commit berhasil, bukan bahwa
+deployment atau website production sudah terverifikasi.
+Artikel dapat dipublikasikan melalui endpoint publish; konten ditulis sebagai
+Markdown ber-frontmatter ke folder artikel yang sudah dikonfigurasi.
+
+Token dapat dipisahkan berdasarkan domain website melalui file `.env` server:
+
+| Website | Variabel token |
+| --- | --- |
+| souvenirpernikahan.web.id | `GITHUB_TOKEN_PERNIKAHAN` |
+| hamperslebaran.biz.id | `GITHUB_TOKEN_HAMPERS` |
+| souvenirwisuda.web.id | `GITHUB_TOKEN_WISUDA` |
+| parcellebaran.web.id | `GITHUB_TOKEN_PARCEL` |
+| goodiebag.web.id | `GITHUB_TOKEN_GOODIEBAG` |
+| souvenirlebaran.web.id | `GITHUB_TOKEN_SOUVENIR_LEBARAN` |
+| totebag.my.id | `GITHUB_TOKEN_TOTEBAG` |
+
+Token khusus domain diprioritaskan. Jika kosong atau domain tidak tercantum,
+SAKA memakai `GITHUB_TOKEN` lama sebagai cadangan, jika tersedia. Gunakan token
+dengan akses hanya ke repo yang dibutuhkan; jangan masukkan token ke Git atau
+bagikan melalui chat. Setelah mengubah `.env`, perbarui cache konfigurasi jika
+server menggunakan config cache. Pengaturan token saja tidak memasang integrasi
+website atau menjamin deployment berhasil.
 
 Logout mencabut token yang sedang digunakan. Respons API menggunakan JSON;
 validasi mengembalikan HTTP `422`, akses tanpa token `401`, dan website yang

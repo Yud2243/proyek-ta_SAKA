@@ -30,7 +30,7 @@ class WebsiteArticleSync
     }
 
     /** @return array{baseline: bool, imported: int, dates_updated: int} */
-    public function sync(Website $website): array
+    public function sync(Website $website, bool $backfill = false): array
     {
         $domain = $website->domain;
         $origin = 'https://'.$domain;
@@ -48,20 +48,20 @@ class WebsiteArticleSync
 
                 return true;
             });
-            if ($baseline) {
+            if ($baseline && ! $backfill) {
                 return ['baseline' => true, 'imported' => 0, 'dates_updated' => $this->refreshDates($website)];
             }
         }
 
         $imported = 0;
-        foreach (array_diff($slugs, $website->article_sync_slugs) as $slug) {
+        foreach ($backfill ? $slugs : array_diff($slugs, $website->article_sync_slugs ?? []) as $slug) {
             $url = $origin.'/blog/'.$slug;
             if ($this->hasArticle($website, $slug, $url)) {
                 $this->remember($website, $slug);
                 continue;
             }
             $page = $this->readArticle($website, $slug, $url);
-            if ($page !== null && $this->store($website, $slug, $url, $page)) {
+            if ($page !== null && $this->store($website, $slug, $url, $page, $backfill)) {
                 $imported++;
             }
         }
@@ -211,7 +211,7 @@ class WebsiteArticleSync
         }
     }
 
-    private function store(Website $website, string $slug, string $url, array $page): bool
+    private function store(Website $website, string $slug, string $url, array $page, bool $backfill): bool
     {
         $images = [];
         $imageUrls = array_filter([$page['cover'], ...array_column($page['blocks'], 'url')]);
@@ -231,9 +231,9 @@ class WebsiteArticleSync
         }
         $saved = [];
         try {
-            return DB::transaction(function () use ($website, $slug, $url, $page, $images, &$saved) {
+            return DB::transaction(function () use ($website, $slug, $url, $page, $images, $backfill, &$saved) {
                 $site = Website::query()->lockForUpdate()->findOrFail($website->id);
-                if (in_array($slug, $site->article_sync_slugs ?? [], true)) {
+                if (! $backfill && in_array($slug, $site->article_sync_slugs ?? [], true)) {
                     return false;
                 }
                 if ($this->hasArticle($site, $slug, $url)) {

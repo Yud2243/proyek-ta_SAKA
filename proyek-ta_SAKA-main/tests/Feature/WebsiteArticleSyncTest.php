@@ -105,4 +105,43 @@ class WebsiteArticleSyncTest extends TestCase
         $this->artisan('saka:sync-articles')->assertSuccessful();
         $this->assertDatabaseCount('articles', 0);
     }
+
+    public function test_totebag_import_fills_an_already_monitored_site_without_duplicates(): void
+    {
+        $site = Website::create([
+            'name' => 'Totebag', 'slug' => 'totebag', 'domain' => 'totebag.my.id',
+            'api_key' => 'test', 'is_active' => true,
+        ]);
+        $site->forceFill(['article_sync_slugs' => ['panduan-tas']])->save();
+        config(['services.github.site_tokens' => ['totebag.my.id' => 'test-token']]);
+        $origin = 'https://totebag.my.id';
+        $www = 'https://www.totebag.my.id';
+        $github = 'https://api.github.com/repos/Akbar-website/totebag/contents';
+        $sitemap = '<urlset><url><loc>'.$www.'/produk</loc></url><url><loc>'.$www.'/produk/tas-kanvas</loc></url>'
+            .'<url><loc>'.$www.'/blog/panduan-tas</loc></url></urlset>';
+        $cover = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO/aF1sAAAAASUVORK5CYII=');
+        Storage::fake('public');
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use ($origin, $www, $github, $sitemap, $cover) {
+            return match ($request->url()) {
+                $github.'/sitemap.xml?ref=main' => Http::response(['type' => 'file', 'sha' => 'test', 'content' => base64_encode($sitemap)]),
+                $github.'/blog?ref=main' => Http::response([['type' => 'file', 'name' => 'panduan-tas.html']]),
+                $www.'/sitemap.xml', $origin.'/sitemap.xml' => Http::response($sitemap),
+                $www.'/assets/js/catalog-data.js' => Http::response("window.TOTEBAG_CATALOG = [\n"
+                    .'{"id":"tas-kanvas","name":"Tas kanvas","category":"Kanvas","img":"assets/img/tas.png"}'
+                    ."\n];\n"),
+                $www.'/assets/img/tas.png' => Http::response($cover),
+                $origin.'/blog' => Http::response('<main></main>', 200, ['Content-Type' => 'text/html']),
+                $origin.'/blog/panduan-tas' => Http::response('<main><article><h1>Panduan tas</h1><p>Isi artikel.</p></article></main>', 200, ['Content-Type' => 'text/html']),
+            };
+        });
+
+        $this->artisan('saka:import-totebag')->assertSuccessful();
+        $this->artisan('saka:import-totebag')->expectsOutput('Totebag mengimpor 0 produk dan 0 artikel baru.')->assertSuccessful();
+        $this->assertSame('Akbar-website', $site->repository()->sole()->owner);
+        $this->assertSame('Panduan tas', $site->articles()->sole()->title);
+        $product = $site->products()->sole();
+        $this->assertNull($product->public_price);
+        Storage::disk('public')->assertExists($product->cover_image);
+    }
 }

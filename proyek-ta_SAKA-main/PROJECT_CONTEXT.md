@@ -19,7 +19,7 @@ architecture; do not introduce Astro or replace the current application stack.
   site's read, create, update, delete, publish, upload, and price permissions.
   Super Admin retains access across active websites.
 - Permission keys and API behavior are documented in the API section of
-  [README.md](./README.md).
+  [README.md](../README.md).
 
 ## Existing capabilities
 

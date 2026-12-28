@@ -159,4 +159,28 @@ class ArticleLayoutTest extends TestCase
                 'Foto contoh kemasan.', 'Gunakan ukuran yang sesuai.',
             ], false);
     }
+
+    public function test_a_long_article_can_be_edited_without_losing_its_blocks(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']));
+        $site = Website::create([
+            'name' => 'Parcel', 'slug' => 'parcel', 'domain' => 'parcellebaran.web.id',
+            'api_key' => 'test-key', 'is_active' => true,
+        ]);
+        $blocks = array_map(fn (int $number) => ['type' => 'paragraph', 'text' => "Bagian {$number}."], range(1, 125));
+        $article = Article::create([
+            'title' => 'Panduan panjang', 'slug' => 'panduan-panjang', 'status' => 'draft',
+            'content' => "Pembuka.\n\n".implode("\n\n", array_column($blocks, 'text')),
+            'body_layout' => ['intro' => 'Pembuka.', 'blocks' => $blocks],
+        ]);
+        $article->websites()->attach($site);
+
+        $blocks[124]['text'] = 'Bagian terakhir diperbarui.';
+        $this->put(route('articles.update', $article), [
+            'title' => $article->title, 'content' => 'Pembuka.', 'website_ids' => [$site->id],
+            'status' => 'draft', 'structured_article' => '1', 'article_blocks' => $blocks,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame($blocks, $article->refresh()->editableLayout()['blocks']);
+    }
 }

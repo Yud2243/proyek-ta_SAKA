@@ -8,6 +8,8 @@ use Illuminate\Validation\ValidationException;
 
 class ArticleLayout
 {
+    private const MAX_BLOCKS = 200;
+
     public static function fromRequest(Request $request, string $intro, ?Article $article): ?array
     {
         if (! $request->boolean('structured_article')) {
@@ -15,7 +17,7 @@ class ArticleLayout
         }
 
         $validated = $request->validate([
-            'article_blocks' => ['nullable', 'array', 'max:60'],
+            'article_blocks' => ['nullable', 'array', 'max:'.self::MAX_BLOCKS],
             'article_blocks.*.type' => ['required', 'in:heading,subheading,paragraph,image,table,faq'],
             'article_blocks.*.text' => ['nullable', 'string', 'max:50000'],
             'article_blocks.*.caption' => ['nullable', 'string', 'max:300'],
@@ -24,6 +26,8 @@ class ArticleLayout
             'article_blocks.*.answer' => ['nullable', 'string', 'max:5000'],
             'article_blocks.*.existing' => ['nullable', 'string', 'max:255'],
             'article_blocks.*.photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'article_blocks.max' => 'Isi artikel bisa memuat maksimal :max bagian.',
         ]);
 
         $savedImages = array_column($article?->editableLayout()['blocks'] ?? [], 'image');

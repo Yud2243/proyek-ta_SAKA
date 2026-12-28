@@ -53,6 +53,9 @@ Di lingkungan lokal, `php artisan serve` langsung memeriksa artikel baru
 dan mengulang pemeriksaan setiap menit selama server berjalan. Artikel
 diambil setelah halaman publik bisa dibuka. Saat sebuah website mulai
 dipantau, SAKA mencatat alamat artikelnya untuk menghindari duplikat.
+Tanggal artikel yang sudah terhubung juga diperiksa berkala dari halaman
+publik. Artikel terbaru diperiksa lebih dulu dan artikel lama diperiksa
+bergiliran. Jadwal yang tersimpan di SAKA mengikuti waktu yang dipilih di editor.
 
 Jika membuka SAKA melalui Laragon, jalankan pemantau artikel dari folder
 aplikasi SAKA di terminal PowerShell.
@@ -67,7 +70,9 @@ jadwal impor ikut berjalan.
 ## Publikasi artikel terjadwal
 
 Pilih status **Terjadwal**, isi tanggal dan jam WIB, lalu simpan artikel.
-Untuk artikel yang sudah tayang, versi lama tampil sampai perubahan dikirim.
+Untuk artikel yang sudah tayang di website statis yang mendukungnya, SAKA
+meminta deployment untuk menyembunyikan artikel sementara dan menayangkannya
+kembali saat jadwal tiba. Membatalkan jadwal mengembalikan versi yang sudah tayang.
 Jadwal bisa dibatalkan dari halaman edit. Jika kiriman gagal, penyebabnya tampil
 di halaman edit dan SAKA mencoba lagi setelah lima menit.
 
@@ -76,6 +81,22 @@ berjalan setiap menit lewat `php artisan serve` atau scheduler Laravel. Jika
 membuka SAKA melalui Laragon, jalankan `php artisan saka:publish-scheduled-articles --watch`
 dari folder aplikasi. Untuk website statis, artikel muncul setelah deployment
 website selesai memproses commit dari SAKA.
+
+## Template artikel lengkap
+
+Form artikel baru menyiapkan profil penulis, keterangan foto sampul,
+poin ringkasan, daftar isi, FAQ, kesimpulan, ajakan bertindak, dan tautan terkait.
+Pilih **Pakai tabel** untuk menambah blok tabel. Pilih **Tanpa tabel** untuk
+menyimpan artikel tanpa tabel. Format tabel memakai tanda `|` di antara sel.
+
+Publikasi mengirim struktur artikel ke GitHub. Build website menerbitkan HTML,
+canonical, JSON-LD `BlogPosting` dan `BreadcrumbList`, serta menambahkan URL
+artikel ke sitemap. Google dapat menemukan URL melalui sitemap properti
+website di Search Console.
+
+Untuk website yang baru tersambung, periksa adaptor dengan
+`php artisan saka:install-article-template nama-domain`. Tambahkan `--apply`
+untuk memasangnya pada repo tujuan.
 
 ## Akun demo lokal
 

@@ -113,7 +113,9 @@ function renderItem(root, site, type, slug, item) {
   const card = `<article class="saka-card">${image}<h3><a href="${url}">${escape(title)}</a></h3><p>${escape(summary)}</p>${price}</article>`;
   const { body, related } = product ? { body: escape(item.description), related: '' }
     : renderArticleLinks(item.content, item.internal_links, site.domain, escape);
-  const page = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(item.meta_title || title)} | ${escape(site.name)}</title><meta name="description" content="${escape(item.meta_description || summary || title)}"><link rel="canonical" href="${canonical}"><link rel="stylesheet" href="${escape(site.stylesheet)}"><style>${styles}</style></head><body><main class="saka-content"><nav aria-label="Navigasi"><a href="/">Beranda</a> · <a href="/${site.products}">Katalog</a> · <a href="/blog">Blog</a></nav><h1>${escape(title)}</h1>${image}${price}<div class="saka-body">${body}</div>${related}</main></body></html>`;
+  const page = !product && item.template
+    ? require('./saka-article-template.cjs').renderArticleTemplate(site, canonical, item)
+    : `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(item.meta_title || title)} | ${escape(site.name)}</title><meta name="description" content="${escape(item.meta_description || summary || title)}"><link rel="canonical" href="${canonical}"><link rel="stylesheet" href="${escape(site.stylesheet)}"><style>${styles}</style></head><body><main class="saka-content"><nav aria-label="Navigasi"><a href="/">Beranda</a> · <a href="/${site.products}">Katalog</a> · <a href="/blog">Blog</a></nav><h1>${escape(title)}</h1>${image}${price}<div class="saka-body">${body}</div>${related}</main></body></html>`;
   return { relative, canonical, card, page };
 }
 

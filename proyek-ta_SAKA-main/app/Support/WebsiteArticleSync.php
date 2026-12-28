@@ -8,6 +8,8 @@ use DomainException;
 use GuzzleHttp\Exception\TransferException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -27,7 +29,7 @@ class WebsiteArticleSync
             + [SouvenirSiteContent::DOMAIN => 'blog.html', 'totebag.my.id' => 'blog.html'];
     }
 
-    /** @return array{baseline: bool, imported: int} */
+    /** @return array{baseline: bool, imported: int, dates_updated: int} */
     public function sync(Website $website): array
     {
         $domain = $website->domain;
@@ -47,7 +49,7 @@ class WebsiteArticleSync
                 return true;
             });
             if ($baseline) {
-                return ['baseline' => true, 'imported' => 0];
+                return ['baseline' => true, 'imported' => 0, 'dates_updated' => $this->refreshDates($website)];
             }
         }
 
@@ -58,21 +60,85 @@ class WebsiteArticleSync
                 $this->remember($website, $slug);
                 continue;
             }
-            $response = $this->get($url, $domain);
-            if (! $response || ! $response->ok() || ! str_contains($response->header('Content-Type'), 'text/html')) {
-                continue;
-            }
-            $pageUrl = (string) ($response->effectiveUri() ?: $url);
-            if (PublicArticlePage::slug($pageUrl, $origin, $domain) !== $slug) {
-                continue;
-            }
-            $page = PublicArticlePage::parse($response->body(), $pageUrl, $domain, $slug);
+            $page = $this->readArticle($website, $slug, $url);
             if ($page !== null && $this->store($website, $slug, $url, $page)) {
                 $imported++;
             }
         }
 
-        return ['baseline' => false, 'imported' => $imported];
+        return ['baseline' => false, 'imported' => $imported, 'dates_updated' => $this->refreshDates($website)];
+    }
+
+    private function readArticle(Website $website, string $slug, string $url): ?array
+    {
+        $domain = $website->domain;
+        $response = $this->get($url, $domain);
+        if (! $response?->ok() || ! str_contains($response->header('Content-Type'), 'text/html')) {
+            return null;
+        }
+        $pageUrl = (string) ($response->effectiveUri() ?: $url);
+        if (PublicArticlePage::slug($pageUrl, 'https://'.$domain, $domain) !== $slug) {
+            return null;
+        }
+
+        return PublicArticlePage::parse($response->body(), $pageUrl, $domain, $slug);
+    }
+
+    private function refreshDates(Website $website): int
+    {
+        $cursorKey = 'saka:article-date-cursor:'.$website->id;
+
+        return Cache::lock($cursorKey.':lock', 120)->get(function () use ($website, $cursorKey) {
+            $domain = $website->domain;
+            $articles = $website->articles()
+                ->where('articles.status', 'published')
+                ->whereDoesntHave('publicationSchedule')
+                ->where(fn ($query) => $query
+                    ->where('source_url', 'like', 'https://'.$domain.'/blog/%')
+                    ->orWhere('source_url', 'like', 'https://www.'.$domain.'/blog/%'))
+                ->orderByDesc('articles.id');
+
+            $columns = ['articles.id', 'articles.source_url', 'articles.published_at'];
+            $recent = (clone $articles)->limit(2)->get($columns);
+            $older = $articles->whereNotIn('articles.id', $recent->modelKeys())->limit(4);
+            $cursor = Cache::get($cursorKey);
+            $batch = $cursor ? (clone $older)->where('articles.id', '<', $cursor)->get($columns) : $older->get($columns);
+            if ($cursor && $batch->isEmpty()) {
+                $batch = $older->get($columns);
+            }
+            if ($last = $batch->last()) {
+                Cache::forever($cursorKey, $last->id);
+            }
+
+            $updated = 0;
+            foreach ($recent->concat($batch) as $article) {
+                $slug = PublicArticlePage::slug($article->source_url, 'https://'.$domain, $domain);
+                if ($slug === null) {
+                    continue;
+                }
+                $date = $this->readArticle($website, $slug, $article->source_url)['published_at'] ?? null;
+                if ($date && ! $article->published_at?->equalTo($date)) {
+                    $updated += (int) $this->updateDate($website, $article, $date);
+                }
+            }
+
+            return $updated;
+        }) ?: 0;
+    }
+
+    private function updateDate(Website $website, Article $snapshot, Carbon $date): bool
+    {
+        return DB::transaction(function () use ($website, $snapshot, $date) {
+            $article = Article::query()->lockForUpdate()->find($snapshot->id);
+            if (! $article || $article->status !== 'published' || $article->source_url !== $snapshot->source_url
+                || $article->getRawOriginal('published_at') !== $snapshot->getRawOriginal('published_at')
+                || $article->publicationSchedule()->exists()
+                || ! $article->websites()->whereKey($website->id)->exists()) {
+                return false;
+            }
+
+            return $article->update(['published_at' => $date]);
+        });
     }
 
     /** @return list<string> */

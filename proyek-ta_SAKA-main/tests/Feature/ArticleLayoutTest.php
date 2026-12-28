@@ -32,6 +32,73 @@ class ArticleLayoutTest extends TestCase
             ->assertDontSee('20 Desember 2026');
     }
 
+    public function test_complete_template_is_published_with_optional_tables_and_the_saved_photo(): void
+    {
+        Storage::fake('public');
+        config(['services.github.site_tokens' => ['goodiebag.web.id' => 'test-token']]);
+        $this->actingAs(User::factory()->create(['role' => 'super_admin']));
+        $site = Website::create([
+            'name' => 'Goodie Bag', 'slug' => 'goodie-bag', 'domain' => 'goodiebag.web.id',
+            'api_key' => 'test-key', 'is_active' => true,
+        ]);
+        $site->repository()->create([
+            'owner' => 'Devaliana04', 'repository' => 'goodebag-custom', 'branch' => 'main',
+            'product_directory' => 'produk', 'article_directory' => 'blog',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake(function (\Illuminate\Http\Client\Request $request) {
+            if ($request->method() === 'PUT') {
+                return Http::response(['commit' => ['sha' => 'commit'], 'content' => ['sha' => 'blob']]);
+            }
+            if (str_contains($request->url(), '/contents/blog/')) {
+                return Http::response([], 404);
+            }
+            $content = str_contains($request->url(), 'saka-created-content.json')
+                ? '{"version":1,"products":{},"articles":{}}'
+                : 'saka-article-template.cjs';
+
+            return Http::response(['type' => 'file', 'sha' => 'file-sha', 'content' => base64_encode($content)]);
+        });
+        $this->get(route('articles.create', ['website' => $site->id]))->assertOk()
+            ->assertSee('Tanpa tabel')->assertSee('Pakai tabel')->assertSee('Publikasi sekarang')
+            ->assertSee('Terjadwal')->assertSee('name="scheduled_at"', false);
+        $photo = UploadedFile::fake()->createWithContent('foto.png', base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC6sAAAAASUVORK5CYII='
+        ));
+        $form = [
+            'title' => 'Panduan teknik logo', 'content' => 'Isi pembuka.', 'website_ids' => [$site->id], 'status' => 'published',
+            'structured_article' => '1', 'article_template' => '1', 'article_author' => 'Penulis Uji',
+            'article_highlights' => "Bandingkan sampel.\nCatat hasil.", 'article_with_table' => '1',
+            'article_blocks' => [
+                ['type' => 'table', 'columns' => 'Teknik | Hasil', 'rows' => 'Bordir | Bertekstur'],
+                ['type' => 'image', 'photo' => $photo, 'caption' => 'Contoh sampel'],
+                ['type' => 'faq', 'text' => 'Perlu sampel?', 'answer' => 'Ya.'],
+            ],
+        ];
+        $this->post(route('articles.store'), $form)->assertSessionHasNoErrors();
+        $article = Article::where('slug', 'panduan-teknik-logo')->sole();
+        $this->assertSame(['Bordir', 'Bertekstur'], $article->body_layout['blocks'][0]['rows'][0]);
+        Storage::disk('public')->assertExists($article->body_layout['blocks'][1]['image']);
+        Http::assertSent(function (\Illuminate\Http\Client\Request $request) {
+            if ($request->method() !== 'PUT' || ! str_contains($request->url(), 'saka-created-content.json')) {
+                return false;
+            }
+            $item = json_decode(base64_decode($request['content']), true)['articles']['panduan-teknik-logo']['template'];
+
+            return $item['author'] === 'Penulis Uji' && $item['published_at'] !== null
+                && $item['blocks'][0]['columns'] === ['Teknik', 'Hasil']
+                && str_starts_with($item['blocks'][1]['image'], '/assets/images/saka/')
+                && $item['blocks'][2]['answer'] === 'Ya.';
+        });
+
+        $form['title'] = 'Artikel tanpa tabel';
+        $form['status'] = 'draft';
+        $form['article_with_table'] = '0';
+        unset($form['article_blocks'][1]);
+        $this->post(route('articles.store'), $form)->assertSessionHasNoErrors();
+        $this->assertSame(['faq'], array_column(Article::where('slug', 'artikel-tanpa-tabel')->sole()->body_layout['blocks'], 'type'));
+    }
+
     public function test_article_sections_and_photo_survive_saving_and_reordering(): void
     {
         Storage::fake('public');

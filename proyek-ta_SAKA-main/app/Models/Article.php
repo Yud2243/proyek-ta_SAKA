@@ -33,6 +33,7 @@ class Article extends Model
     public function scopePublished(Builder $query): Builder
     {
         return $query->where('status', 'published')
+            ->whereDoesntHave('publicationSchedule', fn (Builder $schedule) => $schedule->where('hide_until_publish', true))
             ->where(fn (Builder $dates) => $dates->whereNull('published_at')->orWhere('published_at', '<=', now()));
     }
 

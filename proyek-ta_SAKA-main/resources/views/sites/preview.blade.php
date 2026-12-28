@@ -53,6 +53,9 @@
     </header>
 
     <main class="preview-width pb-8">
+        @if($item && $showArticles && isset($item->editableLayout()['template']))
+            @include('articles.template-preview')
+        @else
         @if($item)
             <a class="preview-href" href="{{ route('sites.preview', $siteRoute + ['type' => $type]) }}">← {{ $showArticles ? 'Daftar artikel' : 'Katalog produk' }}</a>
         @endif
@@ -98,6 +101,7 @@
             @if($items->hasPages())
                 <div class="mt-6">{{ $items->links() }}</div>
             @endif
+        @endif
         @endif
     </main>
 </body>

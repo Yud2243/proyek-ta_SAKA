@@ -23,6 +23,9 @@ class ArticlePublisher
                     throw new DomainException('Artikel online harus tetap di website yang sama.');
                 }
                 abort_unless($user->hasWebsitePermission($wedding, 'publish_article'), 403);
+                if (isset($data['body_layout']['template'])) {
+                    return ['commit_sha' => $this->content->editCreatedWeddingArticle($article, $wedding, $data, $image)];
+                }
 
                 return ['commit_sha' => $this->weddingEdit->publish($article, $wedding, $data, $image)];
             }
@@ -61,5 +64,17 @@ class ArticlePublisher
         if (count($websiteIds) > 1 && SouvenirContentCreate::target($websiteIds)) {
             throw new DomainException('Publikasikan ke satu website per pengiriman.');
         }
+    }
+
+    public function canHideForSchedule(Article $article): bool
+    {
+        return $article->source_url !== null && $article->status === 'published'
+            && $article->websites->count() === 1
+            && isset(config('saka-static-sites', [])[$article->websites->first()->domain]);
+    }
+
+    public function changeScheduledVisibility(Article $article, User $user, bool $hide): ?string
+    {
+        return $this->content->changeScheduledVisibility($article, $user, $hide);
     }
 }

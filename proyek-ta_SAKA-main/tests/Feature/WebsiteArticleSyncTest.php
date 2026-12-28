@@ -13,6 +13,52 @@ class WebsiteArticleSyncTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_it_refreshes_the_date_of_an_existing_public_article_without_reimporting_it(): void
+    {
+        $site = Website::create([
+            'name' => 'Goodie Bag', 'slug' => 'goodie-bag', 'domain' => 'goodiebag.web.id',
+            'api_key' => 'test', 'is_active' => true,
+        ]);
+        $site->forceFill(['article_sync_slugs' => ['artikel-lama']])->save();
+        $origin = 'https://'.$site->domain;
+        $url = $origin.'/blog/artikel-lama';
+        $article = $site->articles()->create([
+            'title' => 'Judul di SAKA', 'slug' => 'artikel-lama', 'content' => 'Isi di SAKA.',
+            'status' => 'published', 'published_at' => '2026-12-22 17:00:00',
+            'source_url' => $url, 'cover_image' => 'articles/sampul.webp',
+        ]);
+        $published = '2026-12-24';
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use ($origin, $url, &$published) {
+            return match ($request->url()) {
+                $origin.'/sitemap.xml' => Http::response('<urlset><url><loc>'.$url.'</loc></url></urlset>'),
+                $origin.'/blog' => Http::response('<main></main>', 200, ['Content-Type' => 'text/html']),
+                $url => Http::response(
+                    '<link rel="canonical" href="'.$url.'"><script type="application/ld+json">'
+                    .json_encode(['datePublished' => $published]).'</script>'
+                    .'<main><article><h1>Judul di website</h1><p>Isi di website.</p></article></main>',
+                    200,
+                    ['Content-Type' => 'text/html']
+                ),
+            };
+        });
+
+        $this->artisan('saka:sync-articles')
+            ->expectsOutput('goodiebag.web.id memperbarui tanggal 1 artikel.')
+            ->assertSuccessful();
+        $article->refresh();
+        $this->assertSame('2026-12-24', $article->published_at->copy()->setTimezone('Asia/Jakarta')->toDateString());
+        $this->assertSame('Judul di SAKA', $article->title);
+        $this->assertSame('Isi di SAKA.', $article->content);
+        $this->assertSame('articles/sampul.webp', $article->cover_image);
+        $this->assertDatabaseCount('articles', 1);
+        $this->assertSame(['artikel-lama'], $site->refresh()->article_sync_slugs);
+
+        $published = null;
+        $this->artisan('saka:sync-articles')->assertSuccessful();
+        $this->assertSame('2026-12-23 17:00:00', $article->refresh()->published_at->toDateTimeString());
+    }
+
     public function test_it_imports_new_articles_after_publication_once_with_their_cover(): void
     {
         $site = Website::create([

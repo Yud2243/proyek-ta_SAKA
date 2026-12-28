@@ -16,6 +16,32 @@ class ScheduledArticlePublisher
 {
     public function __construct(private ArticlePublisher $publisher) {}
 
+    public function hide(int $articleId): ?bool
+    {
+        return DB::transaction(function () use ($articleId) {
+            $article = Article::query()->lockForUpdate()->find($articleId);
+            $schedule = $article?->publicationSchedule()->awaitingHide()->with('user')->first();
+            if (! $schedule) {
+                return null;
+            }
+
+            try {
+                $this->authorizePublication($article, $schedule);
+                $this->publisher->changeScheduledVisibility($article, $schedule->user, true);
+            } catch (DomainException $error) {
+                return $this->retry($schedule, $error->getMessage(), waitingToHide: true);
+            } catch (Throwable $error) {
+                report($error);
+
+                return $this->retry($schedule, 'Penyembunyian artikel belum berhasil.', waitingToHide: true);
+            }
+
+            $schedule->update(['hide_requested_at' => now(), 'last_error' => null, 'retry_at' => null]);
+
+            return true;
+        });
+    }
+
     public function publish(int $articleId): ?bool
     {
         return DB::transaction(function () use ($articleId) {
@@ -29,10 +55,7 @@ class ScheduledArticlePublisher
             try {
                 $this->authorizePublication($article, $schedule);
                 $this->publisher->validateSchedule($data, $schedule->website_ids, $article);
-                $publication = $data + ['publication_key' => $schedule->publication_key];
-                if (isset($data['body_layout']['links'])) {
-                    $publication['internal_links'] = $data['body_layout']['links'];
-                }
+                $publication = ArticleLayout::publicationData($data) + ['publication_key' => $schedule->publication_key];
                 $result = $this->publisher->send(
                     $schedule->user, $publication, $schedule->website_ids, $this->cover($article, $schedule), $article,
                 );
@@ -89,9 +112,13 @@ class ScheduledArticlePublisher
         return new UploadedFile($disk->path($path), basename($path), null, null, true);
     }
 
-    private function retry(ArticleSchedule $schedule, string $message): bool
+    private function retry(ArticleSchedule $schedule, string $message, bool $waitingToHide = false): bool
     {
-        $schedule->update(['last_error' => $message, 'retry_at' => now()->addMinutes(5)]);
+        $retryAt = now()->addMinutes(5);
+        $schedule->update([
+            'last_error' => $message,
+            'retry_at' => $waitingToHide ? $retryAt->min($schedule->publish_at) : $retryAt,
+        ]);
 
         return false;
     }

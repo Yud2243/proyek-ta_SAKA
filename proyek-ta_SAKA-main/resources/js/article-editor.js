@@ -7,12 +7,17 @@ function initializeEditor(editor) {
     const preview = editor.querySelector('[data-article-preview]');
     const previewButton = editor.querySelector('[data-open-article-preview]');
     const coverInput = editor.querySelector('#cover_image');
+    const authorPhoto = editor.querySelector('#article_author_photo');
+    const tableMode = editor.querySelector('#article_with_table');
     const autoLinks = editor.querySelector('[data-auto-internal-links]');
     const linksStatus = editor.querySelector('[data-internal-links-status]');
     const photoUrls = new WeakMap();
     const templates = new Map(Array.from(tools.querySelectorAll('template'), template => [template.dataset.articleTemplate, template]));
     const addButtons = Array.from(tools.querySelectorAll('[data-article-add]'));
     const blocks = () => Array.from(list.children);
+    const value = id => editor.querySelector('#' + id)?.value.trim() ?? '';
+    const lines = text => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const tableEnabled = () => tableMode?.value === '1';
     let nextKey = 0;
     let linkKey = '';
     let linkResult = null;
@@ -129,6 +134,28 @@ function initializeEditor(editor) {
         if (parts) node.replaceChildren(...parts.map(part => part.url ? internalLink(part.url, part.text) : part.text));
     }
 
+    function createTable(block) {
+        const cells = line => line.split('|').map(cell => cell.trim());
+        const columns = cells(block.querySelector('[data-table-columns]').value);
+        const rows = lines(block.querySelector('[data-table-rows]').value).map(cells);
+        if (columns.length < 2 || rows.length === 0 || rows.some(row => row.length !== columns.length)) return null;
+        const wrapper = createText('div', '', 'ui-article-table');
+        const table = document.createElement('table');
+        const caption = block.querySelector('[data-block-caption]').value.trim();
+        if (caption) table.createCaption().textContent = caption;
+        for (const column of columns) {
+            const cell = createText('th', column);
+            cell.scope = 'col';
+            (table.tHead?.rows[0] ?? table.createTHead().insertRow()).append(cell);
+        }
+        const body = table.createTBody();
+        for (const row of rows) {
+            body.insertRow().append(...row.map(cell => createText('td', cell)));
+        }
+        wrapper.append(table);
+        return wrapper;
+    }
+
     function renderPreview() {
         if (!preview.open) return;
 
@@ -139,22 +166,60 @@ function initializeEditor(editor) {
             .map(block => block.querySelector('[data-block-text]').value.trim())];
         queueInternalLinks(title, paragraphs);
         previewText('[data-preview-title]', title, 'Judul artikel');
+        previewText('[data-preview-crumb]', title, 'Judul artikel');
         previewText('[data-preview-excerpt]', editor.querySelector('#excerpt').value.trim());
         showLinkedText(previewText('[data-preview-intro]', intro), linkResult?.parts[0]);
-        const dateValue = editor.querySelector('#status').value === 'scheduled' ? editor.querySelector('#scheduled_at').value : '';
-        const date = previewText('[data-preview-date]', dateValue ? new Date(dateValue).toLocaleDateString('id-ID', { dateStyle: 'long' }) : '');
-        date.dateTime = dateValue;
-        showPhoto(preview.querySelector('[data-preview-cover]'), photoUrl(coverInput));
+        const status = value('status');
+        const scheduled = value('scheduled_at');
+        const timestamp = status === 'scheduled' && scheduled ? new Date(scheduled + '+07:00')
+            : status === 'published' ? new Date(editor.dataset.publishedAt || Date.now()) : null;
+        const dateLabel = timestamp ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' }).format(timestamp) : '';
+        const date = previewText('[data-preview-date]', dateLabel && (status === 'scheduled' ? 'Dijadwalkan ' : 'Dipublikasikan ') + dateLabel);
+        date.dateTime = timestamp?.toISOString() ?? '';
+        const author = value('article_author');
+        previewText('[data-preview-author]', author && 'Penulis ' + author);
+        const avatar = author && authorPhoto ? photoUrl(authorPhoto) : '';
+        showPhoto(preview.querySelector('[data-preview-avatar]'), avatar);
+        if (authorPhoto) {
+            const words = paragraphs.join(' ').trim().split(/\s+/).filter(Boolean).length;
+            previewText('[data-preview-reading]', 'Waktu baca ' + Math.max(1, Math.ceil(words / 200)) + ' menit');
+        }
+        const cover = photoUrl(coverInput);
+        showPhoto(preview.querySelector('[data-preview-cover]'), cover);
+        preview.querySelector('[data-preview-figure]').hidden = !cover;
+        previewText('[data-preview-cover-caption]', value('article_cover_caption'));
+        const highlights = preview.querySelector('[data-preview-highlights]');
+        const points = lines(value('article_highlights'));
+        highlights.querySelector('ul').replaceChildren(...points.map(point => createText('li', point)));
+        highlights.hidden = points.length === 0;
 
         const toc = preview.querySelector('[data-preview-toc]');
         const entries = toc.querySelector('ol');
         const body = preview.querySelector('[data-preview-body]');
         const sectionFragment = document.createDocumentFragment();
         const tocFragment = document.createDocumentFragment();
+        const faq = [];
         let paragraphIndex = 1;
+        let sectionNumber = 0;
+
+        function addHeading(text, id) {
+            const heading = createText('h3', ++sectionNumber + '. ' + text);
+            heading.id = id;
+            const li = document.createElement('li');
+            const link = createText('a', heading.textContent);
+            link.href = '#' + id;
+            li.append(link);
+            tocFragment.append(li);
+            sectionFragment.append(heading);
+        }
 
         items.forEach((block, index) => {
             const type = block.dataset.articleBlock;
+            if (type === 'table') {
+                const table = tableEnabled() ? createTable(block) : null;
+                if (table) sectionFragment.append(table);
+                return;
+            }
             if (type === 'image') {
                 const src = photoUrl(block.querySelector('[data-photo-input]'));
                 if (!src) return;
@@ -173,20 +238,56 @@ function initializeEditor(editor) {
             const parts = type === 'paragraph' ? linkResult?.parts[paragraphIndex++] : null;
             if (!text) return;
             if (type === 'heading') {
-                const title = createText('h3', text);
-                title.id = `pratinjau-bagian-${index + 1}`;
-                const li = document.createElement('li');
-                const link = createText('a', text);
-                link.href = `#${title.id}`;
-                li.append(link);
-                tocFragment.append(li);
-                sectionFragment.append(title);
+                addHeading(text, `pratinjau-bagian-${index + 1}`);
+            } else if (type === 'subheading') {
+                sectionFragment.append(createText('h4', text));
+            } else if (type === 'faq') {
+                const answer = block.querySelector('[data-block-answer]').value.trim();
+                if (answer) {
+                    const detail = createText('details', '', 'ui-article-faq');
+                    detail.append(createText('summary', text), createText('p', answer, 'ui-article-copy'));
+                    faq.push(detail);
+                }
             } else {
                 const paragraph = createText('p', text, 'ui-article-copy');
                 showLinkedText(paragraph, parts);
                 sectionFragment.append(paragraph);
             }
         });
+        if (faq.length) {
+            addHeading('Pertanyaan yang sering ditanyakan', 'pratinjau-faq');
+            sectionFragment.append(...faq);
+        }
+        const conclusion = value('article_conclusion');
+        if (conclusion) {
+            addHeading('Kesimpulan', 'pratinjau-kesimpulan');
+            sectionFragment.append(createText('p', conclusion, 'ui-article-copy'));
+        }
+        const footer = preview.querySelector('[data-preview-footer]');
+        footer.replaceChildren();
+        if (author) {
+            const authorCard = createText('aside', '', 'ui-article-author');
+            if (avatar) {
+                const photo = document.createElement('img');
+                photo.src = avatar;
+                photo.alt = '';
+                authorCard.append(photo);
+            }
+            const profile = document.createElement('div');
+            profile.append(createText('strong', 'Ditulis oleh ' + author));
+            if (value('article_author_bio')) profile.append(createText('p', value('article_author_bio')));
+            authorCard.append(profile);
+            footer.append(authorCard);
+        }
+        const cta = value('article_cta_url');
+        const label = value('article_cta_label');
+        if (/^https?:\/\//i.test(cta) && label) {
+            const callout = createText('aside', '', 'ui-article-cta');
+            if (value('article_cta_title')) callout.append(createText('strong', value('article_cta_title')));
+            if (value('article_cta_description')) callout.append(createText('p', value('article_cta_description')));
+            callout.append(internalLink(cta, label));
+            footer.append(callout);
+        }
 
         entries.replaceChildren(tocFragment);
         toc.hidden = entries.childElementCount === 0;
@@ -210,6 +311,15 @@ function initializeEditor(editor) {
         });
     }
 
+    function updateTableControls() {
+        if (!tableMode) return;
+        tools.querySelector('[data-article-add="table"]').hidden = !tableEnabled();
+        for (const table of list.querySelectorAll('[data-article-block="table"]')) {
+            table.hidden = !tableEnabled();
+            for (const input of table.querySelectorAll('input, textarea')) input.disabled = !tableEnabled();
+        }
+    }
+
     tools.addEventListener('click', event => {
         const button = event.target.closest('[data-article-add]');
         if (!button) return;
@@ -228,7 +338,8 @@ function initializeEditor(editor) {
         }
         list.append(block);
         updateActions();
-        block.querySelector('[data-block-text], [data-photo-input]').focus();
+        updateTableControls();
+        block.querySelector('[data-block-text], [data-photo-input], [data-table-columns]').focus();
     });
 
     list.addEventListener('click', event => {
@@ -260,6 +371,7 @@ function initializeEditor(editor) {
     editor.addEventListener('input', renderPreview);
     editor.addEventListener('change', event => {
         if (event.target.matches('[data-photo-input]')) updatePhotoFrame(event.target);
+        if (event.target === tableMode) updateTableControls();
         renderPreview();
     });
     preview.addEventListener('toggle', renderPreview);
@@ -272,4 +384,5 @@ function initializeEditor(editor) {
     preview.hidden = false;
     previewButton.hidden = false;
     updateActions();
+    updateTableControls();
 }

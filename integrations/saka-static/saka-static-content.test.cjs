@@ -39,7 +39,26 @@ for (const [directory, domain, name, products, catalog, blog, stylesheet = '/ass
     build(root, { domain, name, products, catalog, blog, stylesheet }, output, {
       version: 1,
       products: { 'saka-produk-uji': { name: 'Produk & Foto', public_price: 59000 } },
-      articles: { 'saka-artikel-uji': { title: 'Artikel Uji', content: 'Isi artikel.' } },
+      articles: {
+        'saka-artikel-uji': { title: 'Artikel Uji', content: 'Isi artikel.' },
+        'saka-template-uji': {
+          title: 'Bandingkan bordir dan sablon', excerpt: 'Perbandingan teknik.',
+          internal_links: [{ url: 'https://' + domain + '/blog/saka-artikel-uji', title: 'Artikel uji', anchor: 'konten terkait' }],
+          template: {
+            author: 'Penulis Uji', intro: 'Lihat konten terkait untuk pilihan bahan.',
+            highlights: ['Periksa sampel.'], conclusion: 'Bandingkan sampel.',
+            published_at: '2026-12-24T08:00:00+07:00', modified_at: '2026-12-24T08:00:00+07:00',
+            blocks: [
+              { type: 'heading', text: 'Perbandingan' },
+              { type: 'subheading', text: 'Detail hasil' },
+              { type: 'paragraph', text: 'Hasil uji dua teknik.' },
+              { type: 'table', columns: ['Teknik', 'Hasil'], rows: [['Bordir', 'Bertekstur']] },
+              { type: 'faq', text: 'Apakah perlu sampel?', answer: 'Ya.' },
+            ],
+            cta: { title: 'Konsultasi', label: 'Hubungi kami', url: 'https://example.com/kontak' },
+          },
+        },
+      },
       deletedProducts: [deletedProduct],
       deletedArticles: [deletedArticle],
       articleEdits: { [editedArticle]: { title: 'Judul terbit baru', content: 'Isi artikel yang diperbarui.' } },
@@ -50,6 +69,20 @@ for (const [directory, domain, name, products, catalog, blog, stylesheet = '/ass
     assert.match(html(blog), /\/blog\/saka-artikel-uji/);
     assert.match(html('blog/saka-artikel-uji.html'), /Isi artikel\./);
     assert.match(html('sitemap.xml'), /\/blog\/saka-artikel-uji/);
+    const templatePage = html('blog/saka-template-uji.html');
+    assert.match(templatePage, /Daftar Isi Artikel/);
+    assert.match(templatePage, /<h3>Detail hasil<\/h3>/);
+    assert.match(templatePage, /<th scope="col">Teknik<\/th>/);
+    assert.match(templatePage, /<summary>Apakah perlu sampel\?<\/summary>/);
+    assert.match(templatePage, /<a href="\/blog\/saka-artikel-uji">konten terkait<\/a>/);
+    assert.match(templatePage, /<a href="https:\/\/example.com\/kontak">Hubungi kami<\/a>/);
+    const schema = JSON.parse(/<script type="application\/ld\+json">([^<]+)<\/script>/.exec(templatePage)[1]);
+    assert.equal(schema['@graph'][0]['@type'], 'BlogPosting');
+    assert.equal(schema['@graph'][0].datePublished, '2026-12-24T08:00:00+07:00');
+    assert.equal(schema['@graph'][0].mainEntityOfPage['@id'], 'https://' + domain + '/blog/saka-template-uji');
+    assert.equal(schema['@graph'][0].author.name, 'Penulis Uji');
+    assert.equal(schema['@graph'][1]['@type'], 'BreadcrumbList');
+    assert.match(html('sitemap.xml'), /\/blog\/saka-template-uji<\/loc>/);
     assert.equal(fs.existsSync(path.join(output, products, deletedProduct + '.html')), false);
     assert.equal(fs.existsSync(path.join(root, products, deletedProduct + '.html')), true);
     const link = new RegExp('href=["\\x27][^"\\x27]*\\b' + deletedProduct + '(?:\\.html)?["\\x27]', 'i');

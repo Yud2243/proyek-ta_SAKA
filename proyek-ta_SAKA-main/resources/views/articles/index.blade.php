@@ -42,7 +42,7 @@
                             @endunless
                         </div>
                         <div class="flex flex-wrap items-center justify-between gap-2 border-t border-sky-100 px-4 py-2.5">
-                            @if($selectedWebsite?->hasLocalPreview() && $article->status === 'published' && !$article->published_at?->isFuture())
+                            @if($selectedWebsite?->hasLocalPreview() && $article->status === 'published' && !$article->published_at?->isFuture() && !$schedule?->hide_until_publish)
                                 <a href="{{ route('sites.preview', ['site' => $selectedWebsite->slug, 'type' => 'artikel', 'slug' => $article->slug]) }}" class="ui-link">Lihat pratinjau <span aria-hidden="true">↗</span></a>
                             @endif
                             @include('partials.content-actions', ['item' => $article, 'resource' => 'articles', 'parameter' => 'article', 'label' => 'artikel'])

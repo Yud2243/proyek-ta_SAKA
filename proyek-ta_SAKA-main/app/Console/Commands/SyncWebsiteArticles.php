@@ -14,7 +14,7 @@ class SyncWebsiteArticles extends Command
         {domain? : Periksa satu website terhubung}
         {--watch : Periksa sekarang dan ulangi setiap menit}';
 
-    protected $description = 'Ambil artikel baru dari website publik ke SAKA';
+    protected $description = 'Impor artikel baru dan perbarui tanggal artikel dari website publik';
 
     public function handle(WebsiteArticleSync $importer): int
     {
@@ -57,6 +57,9 @@ class SyncWebsiteArticles extends Command
                     $this->info($site->domain.' terdaftar untuk pemantauan artikel.');
                 } elseif ($result['imported'] > 0) {
                     $this->info($site->domain.' mengimpor '.$result['imported'].' artikel baru.');
+                }
+                if ($result['dates_updated'] > 0) {
+                    $this->info($site->domain.' memperbarui tanggal '.$result['dates_updated'].' artikel.');
                 }
             } catch (DomainException $error) {
                 $failed = true;

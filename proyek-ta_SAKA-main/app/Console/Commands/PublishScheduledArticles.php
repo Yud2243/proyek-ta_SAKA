@@ -23,16 +23,21 @@ class PublishScheduledArticles extends Command
             $startedAt = microtime(true);
             $failed = false;
             try {
-                $due = ArticleSchedule::query()->due()->orderBy('publish_at')->pluck('article_id');
-                foreach ($due as $articleId) {
-                    try {
-                        if ($publisher->publish($articleId) === false) {
+                $tasks = [
+                    'publish' => ArticleSchedule::query()->due(),
+                    'hide' => ArticleSchedule::query()->awaitingHide(),
+                ];
+                foreach ($tasks as $action => $query) {
+                    foreach ($query->orderBy('publish_at')->pluck('article_id') as $articleId) {
+                        try {
+                            if ($publisher->{$action}($articleId) === false) {
+                                $failed = true;
+                            }
+                        } catch (Throwable $error) {
+                            report($error);
+                            $this->warn("Publikasi artikel {$articleId} gagal.");
                             $failed = true;
                         }
-                    } catch (Throwable $error) {
-                        report($error);
-                        $this->warn("Publikasi artikel {$articleId} gagal.");
-                        $failed = true;
                     }
                 }
             } catch (Throwable $error) {

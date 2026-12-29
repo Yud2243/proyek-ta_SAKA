@@ -42,6 +42,9 @@ class PublicArticlePage
         $title = $first('//main//h1 | //article//h1');
         $body = $xpath->query('//main//*[contains(@class,"article-body") or contains(@class,"article-content") or contains(@class,"content-body") or contains(@class,"saka-body")]')->item(0)
             ?? $xpath->query('//main//article[.//h1] | //main//article')->item(0);
+        if (! $body && $domain === 'souvenirlebaran.web.id') {
+            $body = self::lebaranDocumentBody($xpath);
+        }
         if ($title === '' || ! $body || $xpath->query('//meta[translate(@http-equiv,"REFSH","refsh")="refresh"]')->length) {
             return null;
         }
@@ -94,6 +97,22 @@ class PublicArticlePage
             'cover' => $cover,
             'blocks' => $blocks,
         ];
+    }
+
+    /** Older Lebaran pages wrap the article and its navigation in a single div. */
+    public static function lebaranDocumentBody(DOMXPath $xpath): ?DOMNode
+    {
+        $document = $xpath->query('//main//div[contains(concat(" ",normalize-space(@class)," ")," lb-article-doc ")][.//h1]')->item(0);
+        if (! $document) {
+            return null;
+        }
+
+        $body = $document->cloneNode(true);
+        foreach ($xpath->query('.//header | .//nav | .//footer | .//*[contains(concat(" ",normalize-space(@class)," ")," lb-toc ") or contains(concat(" ",normalize-space(@class)," ")," lb-cta-box ")]', $body) as $node) {
+            $node->parentNode?->removeChild($node);
+        }
+
+        return $body;
     }
 
     public static function xpath(string $html): DOMXPath

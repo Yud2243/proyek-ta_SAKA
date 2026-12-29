@@ -17,22 +17,10 @@
 /integrations/goodebag-custom/
 /integrations/souvenir-wisudaa/
 /integrations/website-lebaran/
+/integrations/totebag/
 /backups/
 /.pull-backup-6b0639f/
 /database/*.sql
-/proyek-ta_SAKA-main/.phpunit.cache/
-/proyek-ta_SAKA-main/node_modules/
-/proyek-ta_SAKA-main/public/build/
-/proyek-ta_SAKA-main/public/hot
-/proyek-ta_SAKA-main/public/storage
-/proyek-ta_SAKA-main/storage/*.key
-/proyek-ta_SAKA-main/vendor/
-/proyek-ta_SAKA-main/.env
-/proyek-ta_SAKA-main/.env.*
-!/proyek-ta_SAKA-main/.env.example
-/proyek-ta_SAKA-main/integrations/souvenir-pernikahan/
-/proyek-ta_SAKA-main/backups/
-/proyek-ta_SAKA-main/database/*.sql
 .phpunit.result.cache
 Homestead.json
 Homestead.yaml
@@ -42,7 +30,6 @@ yarn-error.log
 /.fleet
 /.idea
 /.vscode
-/proyek-ta_SAKA-main/.fleet/
-/proyek-ta_SAKA-main/.idea/
-/proyek-ta_SAKA-main/.vscode/
-/integrations/totebag/
+
+# Local configuration, dependencies and uploads left behind by previous checkouts.
+/proyek-ta_SAKA-main/

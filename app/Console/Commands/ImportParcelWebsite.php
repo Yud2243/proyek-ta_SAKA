@@ -20,7 +20,7 @@ class ImportParcelWebsite extends Command
 
     public function handle(): int
     {
-        $root = base_path('../integrations/parcel-lebaran');
+        $root = base_path('integrations/parcel-lebaran');
         $disk = Storage::disk('public');
         $newFiles = [];
 

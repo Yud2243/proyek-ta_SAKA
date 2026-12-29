@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const script = fs.readFileSync(path.join(__dirname, '../../../integrations/souvenir-pilot/assets/js/saka-catalog.js'), 'utf8');
+const script = fs.readFileSync(path.join(__dirname, '../../integrations/souvenir-pilot/assets/js/saka-catalog.js'), 'utf8');
 
 class Element {
   constructor(tag) { this.tag = tag; this.children = []; this.hidden = false; this.textContent = ''; }

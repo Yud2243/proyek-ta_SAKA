@@ -20,7 +20,7 @@ class PrepareSouvenirPreviewTest extends TestCase
         ]);
         $website = Website::create(['name' => 'Pernikahan', 'slug' => 'pernikahan', 'domain' => 'souvenirpernikahan.web.id', 'api_key' => 'key', 'is_active' => true]);
         $website->repository()->create(['owner' => 'Yud2243', 'repository' => 'souvenir-pernikahan', 'branch' => 'main', 'product_directory' => 'produk', 'article_directory' => 'blog']);
-        $config = json_decode(file_get_contents(base_path('../integrations/souvenir-pernikahan/vercel.json')), true);
+        $config = json_decode(file_get_contents(base_path('integrations/souvenir-pernikahan/vercel.json')), true);
         unset($config['buildCommand'], $config['outputDirectory']);
         Http::preventStrayRequests();
         Http::fake(function (Request $request) use ($config) {

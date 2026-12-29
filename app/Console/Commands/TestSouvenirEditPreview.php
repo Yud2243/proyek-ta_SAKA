@@ -31,7 +31,7 @@ class TestSouvenirEditPreview extends Command
                 'source_url' => 'https://souvenirpernikahan.web.id/produk/eco-tote-bag-kanvas-cutlery-set',
                 'price' => 12345, 'status' => 'published',
             ]);
-            $photo = base_path('../integrations/souvenir-pernikahan/assets/images/produk/modern/souvenir-tote-bag.webp');
+            $photo = base_path('integrations/souvenir-pernikahan/assets/images/produk/modern/souvenir-tote-bag.webp');
             if (! is_file($photo)) throw new DomainException('Foto percobaan tidak ditemukan.');
             $file = new UploadedFile($photo, 'percobaan.webp', 'image/webp', null, true);
             $commit = $editor->publish($product, $website, [

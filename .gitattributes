@@ -7,6 +7,5 @@
 *.php diff=php
 
 /.github export-ignore
-/proyek-ta_SAKA-main/.github export-ignore
 CHANGELOG.md export-ignore
 .styleci.yml export-ignore

@@ -82,7 +82,7 @@ class InstallArticleTemplate extends Command
 
     private function source(string $file): string
     {
-        $path = base_path('../integrations/saka-static/'.$file);
+        $path = base_path('integrations/saka-static/'.$file);
         if (! is_file($path) || ($contents = file_get_contents($path)) === false) {
             throw new DomainException('File renderer artikel tidak tersedia di proyek SAKA.');
         }

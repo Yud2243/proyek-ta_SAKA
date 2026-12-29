@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Website;
 use App\Support\GitHubContentClient;
+use App\Support\PublicArticlePage;
 use DOMDocument;
 use DOMXPath;
 use Illuminate\Console\Command;
@@ -31,7 +32,7 @@ class ImportOtherWebsites extends Command
             return self::FAILURE;
         }
         $site = $sites[$key];
-        $root = base_path('../integrations/'.$site['dir']);
+        $root = base_path('integrations/'.$site['dir']);
         $records = ['products' => [], 'articles' => []];
         $skipped = [];
         $disk = Storage::disk('public');
@@ -258,6 +259,9 @@ class ImportOtherWebsites extends Command
                 'wisuda' => '//main//article[contains(concat(" ",normalize-space(@class)," ")," prose ")]',
             };
             $body = $xpath->query($query)->item(0);
+            if (! $body && $key === 'lebaran') {
+                $body = PublicArticlePage::lebaranDocumentBody($xpath);
+            }
             if (! $body) throw new RuntimeException('Isi artikel tidak ditemukan.');
             $lines = [];
             foreach ($xpath->query('.//h2[not(ancestor::nav)] | .//h3[not(ancestor::nav)] | .//h4[not(ancestor::nav)] | .//p[not(ancestor::li or ancestor::tr or ancestor::nav)] | .//li[not(descendant::li) and not(ancestor::nav)] | .//tr | .//figcaption | .//summary', $body) as $node) {

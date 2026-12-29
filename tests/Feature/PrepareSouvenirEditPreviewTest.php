@@ -15,7 +15,7 @@ class PrepareSouvenirEditPreviewTest extends TestCase
     public function test_it_creates_preview_with_test_data_without_updating_main(): void
     {
         $this->fixture();
-        $baseline = file_get_contents(base_path('../integrations/souvenir-pernikahan-verification/scripts/saka-build.cjs'));
+        $baseline = file_get_contents(base_path('integrations/souvenir-pernikahan-verification/scripts/saka-build.cjs'));
         Http::preventStrayRequests();
         Http::fake(function (Request $request) use ($baseline) {
             $url = $request->url();

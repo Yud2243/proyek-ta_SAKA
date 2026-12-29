@@ -24,8 +24,8 @@ class PrepareSouvenirEditPreview extends Command
             if (! $repo || $repo->owner !== 'Yud2243' || $repo->repository !== 'souvenir-pernikahan' || $repo->branch !== 'main') throw new DomainException('Pengaturan repo tidak sesuai.');
             $token = $client->tokenFor($repo);
             if (! $token) throw new DomainException('Token GitHub pernikahan belum tersedia.');
-            $root = base_path('../integrations/souvenir-pernikahan');
-            $baseline = base_path('../integrations/souvenir-pernikahan-verification/scripts/saka-build.cjs');
+            $root = base_path('integrations/souvenir-pernikahan');
+            $baseline = base_path('integrations/souvenir-pernikahan-verification/scripts/saka-build.cjs');
             $originalBuilder = @file_get_contents($baseline);
             $builder = @file_get_contents($root.'/scripts/saka-build.cjs');
             $editor = @file_get_contents($root.'/scripts/saka-product-editor.cjs');

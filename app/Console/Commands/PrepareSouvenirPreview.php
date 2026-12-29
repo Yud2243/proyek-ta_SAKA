@@ -26,7 +26,7 @@ class PrepareSouvenirPreview extends Command
             }
             $token = $client->tokenFor($repo);
             if (! is_string($token) || $token === '') throw new DomainException('Token GitHub pernikahan belum disimpan di .env.');
-            $root = base_path('../integrations/souvenir-pernikahan');
+            $root = base_path('integrations/souvenir-pernikahan');
             $paths = ['vercel.json', 'saka-deleted-products.json', 'scripts/saka-build.cjs', 'scripts/saka-product-filter.cjs'];
             $files = [];
             foreach ($paths as $path) {

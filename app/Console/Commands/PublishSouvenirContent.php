@@ -71,7 +71,7 @@ class PublishSouvenirContent extends Command
 
             $files = [];
             foreach (self::FILES as $path) {
-                $contents = file_get_contents(base_path('../integrations/souvenir-pernikahan/'.$path));
+                $contents = file_get_contents(base_path('integrations/souvenir-pernikahan/'.$path));
                 if ($contents === false) {
                     throw new DomainException('File integrasi tidak tersedia: '.$path);
                 }

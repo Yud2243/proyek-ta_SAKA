@@ -2,8 +2,8 @@
 
 Dashboard terpusat untuk mengelola katalog produk dan artikel pada website SAKA. Aplikasi ini dibangun dengan Laravel 10, Blade, Tailwind CSS, MySQL, dan REST API.
 
-Catatan arsitektur dan status kebutuhan tersedia di [PROJECT_CONTEXT.md](./proyek-ta_SAKA-main/PROJECT_CONTEXT.md),
-[TASKS.md](./proyek-ta_SAKA-main/TASKS.md), dan [docs/system-design.md](./proyek-ta_SAKA-main/docs/system-design.md).
+Catatan arsitektur dan status kebutuhan tersedia di [PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md),
+[TASKS.md](./TASKS.md), dan [docs/system-design.md](./docs/system-design.md).
 Lihat prosedur publikasi di bawah untuk integrasi tujuh website dan verifikasi deployment.
 
 ## Fitur
@@ -22,11 +22,38 @@ Lihat prosedur publikasi di bawah untuk integrasi tujuh website dan verifikasi d
 
 ## Menjalankan aplikasi
 
-Buka terminal dari root repo, kemudian masuk ke folder aplikasi.
+Folder utama repo adalah folder aplikasi Laravel. File `artisan`, `composer.json`, `package.json` dan folder `integrations` berada sejajar. Jalankan semua perintah dari folder ini.
+
+### Memperbarui instalasi Laragon
+
+Pertahankan `.env`, `APP_KEY`, database dan foto lokal. Bila sebelumnya hanya
+memakai konfigurasi di subfolder, salin konfigurasi itu ke root jika belum ada.
+Periksa juga lokasi foto di `storage/app/public`. Git tidak memindahkan file
+yang diabaikan. Untuk virtual host Laragon, arahkan document root ke
+`public` di folder utama.
 
 ```powershell
-cd .\proyek-ta_SAKA-main
+Set-Location C:\laragon\www\project_ta
+git pull --ff-only
+composer install
+php artisan config:clear
+php artisan view:clear
+php artisan route:clear
+php artisan migrate:status
 ```
+
+Periksa koneksi database dan cadangkan data sebelum menjalankan migrasi baru.
+Jalankan `php artisan storage:link` jika tautan foto belum ada. Bila memakai
+Vite dalam mode pengembangan, hentikan proses lama sebelum membangun ulang aset.
+
+```powershell
+php artisan migrate
+npm ci
+npm run build
+php artisan serve
+```
+
+### Instalasi baru
 
 1. Jalankan `composer install` dan `npm ci`. Buat database MySQL `saka_hub`,
    salin `.env.example` menjadi `.env`, lalu sesuaikan konfigurasi MySQL lokal
@@ -250,7 +277,7 @@ draft, perubahan tanpa commit baru, dan commit yang berhasil.
 2. Cocokkan pemilik, penamaan repo dan branch di SAKA. Gunakan `master`
    untuk Wisuda dan `main` untuk enam website lain. Berikan akses tulis
    Contents untuk repo tujuan pada token server masing-masing.
-3. Dari `proyek-ta_SAKA-main`, jalankan `php artisan migrate` dan
+3. Dari root repo, jalankan `php artisan migrate` dan
    `php artisan optimize:clear`. Jalankan scheduler Laravel setiap menit
    atau `php artisan schedule:work` di lingkungan lokal.
 4. Lihat bagian **Status publikasi terbaru** di dashboard. Jalankan
@@ -263,8 +290,8 @@ draft, perubahan tanpa commit baru, dan commit yang berhasil.
 
 Untuk menyiapkan salinan uji, jalankan `node integrations/setup-tests.cjs`
 dari root repo dashboard. Skrip tidak menimpa checkout yang sudah ada.
-Dari `proyek-ta_SAKA-main` jalankan `php vendor/bin/phpunit` dengan SQLite
-pengujian dan `node --test tests/integration/*.cjs ../integrations/saka-static/*.test.cjs`.
+Dari root repo jalankan `php vendor/bin/phpunit` dengan SQLite
+pengujian dan `node --test tests/integration/*.cjs integrations/saka-static/*.test.cjs`.
 Tes REST memalsukan HTTP GitHub dan tidak menerbitkan data.
 
 ## Token per website

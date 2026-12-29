@@ -2,10 +2,9 @@
 
 Dashboard terpusat untuk mengelola katalog produk dan artikel pada website SAKA. Aplikasi ini dibangun dengan Laravel 10, Blade, Tailwind CSS, MySQL, dan REST API.
 
-Catatan arsitektur dan status kebutuhan tersedia di [PROJECT_CONTEXT.md](./proyek-ta_SAKA-main/PROJECT_CONTEXT.md),
-[TASKS.md](./proyek-ta_SAKA-main/TASKS.md), dan [docs/system-design.md](./proyek-ta_SAKA-main/docs/system-design.md).
-Dokumen tersebut menandai fitur yang belum selesai secara eksplisit; integrasi
-GitHub saat ini belum memverifikasi keberhasilan deployment website.
+Catatan arsitektur dan status kebutuhan tersedia di [PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md),
+[TASKS.md](./TASKS.md), dan [docs/system-design.md](./docs/system-design.md).
+Lihat prosedur publikasi di bawah untuk integrasi tujuh website dan verifikasi deployment.
 
 ## Fitur
 
@@ -23,11 +22,38 @@ GitHub saat ini belum memverifikasi keberhasilan deployment website.
 
 ## Menjalankan aplikasi
 
-Buka terminal dari root repo, kemudian masuk ke folder aplikasi.
+Folder utama repo adalah folder aplikasi Laravel. File `artisan`, `composer.json`, `package.json` dan folder `integrations` berada sejajar. Jalankan semua perintah dari folder ini.
+
+### Memperbarui instalasi Laragon
+
+Pertahankan `.env`, `APP_KEY`, database dan foto lokal. Bila sebelumnya hanya
+memakai konfigurasi di subfolder, salin konfigurasi itu ke root jika belum ada.
+Periksa juga lokasi foto di `storage/app/public`. Git tidak memindahkan file
+yang diabaikan. Untuk virtual host Laragon, arahkan document root ke
+`public` di folder utama.
 
 ```powershell
-cd .\proyek-ta_SAKA-main
+Set-Location C:\laragon\www\project_ta
+git pull --ff-only
+composer install
+php artisan config:clear
+php artisan view:clear
+php artisan route:clear
+php artisan migrate:status
 ```
+
+Periksa koneksi database dan cadangkan data sebelum menjalankan migrasi baru.
+Jalankan `php artisan storage:link` jika tautan foto belum ada. Bila memakai
+Vite dalam mode pengembangan, hentikan proses lama sebelum membangun ulang aset.
+
+```powershell
+php artisan migrate
+npm ci
+npm run build
+php artisan serve
+```
+
+### Instalasi baru
 
 1. Jalankan `composer install` dan `npm ci`. Buat database MySQL `saka_hub`,
    salin `.env.example` menjadi `.env`, lalu sesuaikan konfigurasi MySQL lokal
@@ -78,7 +104,8 @@ jadwal impor ikut berjalan.
 Dari folder aplikasi, jalankan `php artisan saka:import-totebag` untuk
 menautkan repo Totebag dan mengisi produk, foto, serta artikel publik yang belum
 ada. Perintah ini melewati entri yang sudah ada, sehingga bisa dijalankan ulang.
-Publikasi ke Totebag memerlukan adaptor untuk katalog dan deployment website.
+Pasang skrip build Totebag sebelum mengaktifkan publikasi. Skrip menghasilkan
+daftar produk, data kategori, halaman detail, kartu blog dan sitemap.
 
 ## Publikasi artikel terjadwal
 
@@ -231,8 +258,43 @@ Reader hanya menerima file `.json` di dalam folder katalog yang dikonfigurasi.
 JSON publishing memeriksa SHA terbaru sebelum commit dan mengembalikan konflik
 `409` bila file berubah. Respons `202` menandakan commit berhasil, bukan bahwa
 deployment atau website production sudah terverifikasi.
-Artikel dapat dipublikasikan melalui endpoint publish; konten ditulis sebagai
-Markdown ber-frontmatter ke folder artikel yang sudah dikonfigurasi.
+## Publikasi dan verifikasi tujuh website
+
+Untuk Pernikahan, Hampers, Parcel, Goodie Bag, Wisuda, Souvenir Lebaran dan
+Totebag, formulir dan REST memakai layanan publikasi website yang sama. POST
+dengan status `published`, pembaruan dan penghapusan online memerlukan izin
+publikasi untuk satu website per pengiriman. Simpan `draft` untuk bekerja
+lokal. URL online dipertahankan saat mengganti judul. Gunakan editor blok di
+dashboard untuk mengubah struktur artikel. Hanya harga publik yang dikirim.
+Endpoint publish artikel memakai manifest situs terdaftar. Target lain tetap
+menggunakan Markdown. Status `publication_status` membedakan perubahan lokal,
+draft, perubahan tanpa commit baru, dan commit yang berhasil.
+
+1. Pasang perubahan di masing-masing repo website terlebih dahulu. Gunakan
+   Node 22 atau 24, `npm ci` dan perintah `buildCommand` pada `vercel.json`
+   dari checkout bersih. Periksa hasil di `saka-dist`. Pertahankan variabel
+   sistem Vercel `VERCEL_GIT_COMMIT_SHA` untuk menghasilkan `saka-release.json`.
+2. Cocokkan pemilik, penamaan repo dan branch di SAKA. Gunakan `master`
+   untuk Wisuda dan `main` untuk enam website lain. Berikan akses tulis
+   Contents untuk repo tujuan pada token server masing-masing.
+3. Dari root repo, jalankan `php artisan migrate` dan
+   `php artisan optimize:clear`. Jalankan scheduler Laravel setiap menit
+   atau `php artisan schedule:work` di lingkungan lokal.
+4. Lihat bagian **Status publikasi terbaru** di dashboard. Jalankan
+   `php artisan saka:verify-publications` untuk memeriksa antrean secara
+   manual. Verifikasi mengecek SHA build, URL daftar, H1 dan status HTTP
+   detail. Penghapusan membutuhkan detail 404/410 serta hilangnya tautan.
+   Perubahan yang tertimpa deployment lain sebelum diperiksa dapat
+   berstatus belum terverifikasi setelah 30 menit. Periksa log Vercel
+   dan isi situs sebelum mengirim ulang.
+
+Untuk menyiapkan salinan uji, jalankan `node integrations/setup-tests.cjs`
+dari root repo dashboard. Skrip tidak menimpa checkout yang sudah ada.
+Dari root repo jalankan `php vendor/bin/phpunit` dengan SQLite
+pengujian dan `node --test tests/integration/*.cjs integrations/saka-static/*.test.cjs`.
+Tes REST memalsukan HTTP GitHub dan tidak menerbitkan data.
+
+## Token per website
 
 Token dapat dipisahkan berdasarkan domain website melalui file `.env` server:
 

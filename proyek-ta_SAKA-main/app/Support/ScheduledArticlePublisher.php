@@ -27,7 +27,7 @@ class ScheduledArticlePublisher
 
             try {
                 $this->authorizePublication($article, $schedule);
-                $this->publisher->changeScheduledVisibility($article, $schedule->user, true);
+                PublicationCheck::track($article, $this->publisher->changeScheduledVisibility($article, $schedule->user, true), true);
             } catch (DomainException $error) {
                 return $this->retry($schedule, $error->getMessage(), waitingToHide: true);
             } catch (Throwable $error) {
@@ -69,6 +69,7 @@ class ScheduledArticlePublisher
 
             $article->update($data + (isset($result['source_url']) ? ['source_url' => $result['source_url']] : []));
             $article->websites()->sync($schedule->website_ids);
+            PublicationCheck::track($article, $result['commit_sha'] ?? null);
             ActivityLog::create([
                 'user_id' => $schedule->user_id,
                 'action' => 'update',

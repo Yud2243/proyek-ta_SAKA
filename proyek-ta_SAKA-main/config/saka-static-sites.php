@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'totebag.my.id' => [
+        'owner' => 'Akbar-website', 'repository' => 'totebag', 'branch' => 'main',
+        'name' => 'Totebag Malang', 'products' => 'produk', 'catalog' => 'produk.html', 'blog' => 'blog.html',
+        'stylesheet' => '/assets/css/style.css',
+    ],
     'hamperslebaran.biz.id' => [
         'owner' => 'laudyaregina32-art', 'repository' => 'hampers-lebaran', 'branch' => 'main',
         'name' => 'Hampers Lebaran', 'products' => 'paket', 'catalog' => 'paket.html', 'blog' => 'blog.html',

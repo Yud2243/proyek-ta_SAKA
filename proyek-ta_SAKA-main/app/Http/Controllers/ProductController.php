@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\RecordsActivity;
 use App\Http\Controllers\Concerns\StoresCoverImages;
 use App\Http\Controllers\Concerns\UsesWebsiteContext;
+use App\Support\PublicationCheck;
 use App\Models\Product;
 use App\Models\Website;
 use App\Support\SouvenirProductDeletion;
@@ -100,10 +101,11 @@ class ProductController extends Controller
             }
         }
         $data += $this->coverAttributes($request, 'products');
-        DB::transaction(function () use ($data, $websiteIds, $target) {
+        DB::transaction(function () use ($data, $websiteIds, $target, $commit) {
             $product = Product::create($data);
             $product->websites()->sync($websiteIds);
             $this->appendToSourceCatalog($product, $target);
+            PublicationCheck::track($product, $commit);
             $this->recordActivity('create', $product, "Menambahkan produk {$product->name}.");
         });
 
@@ -183,12 +185,13 @@ class ProductController extends Controller
             }
         }
         $data += $this->coverAttributes($request, 'products');
-        DB::transaction(function () use ($product, $data, $websiteIds, $selectedWebsite, $target) {
+        DB::transaction(function () use ($product, $data, $websiteIds, $selectedWebsite, $target, $commit) {
             $product->update($data);
             if (! $selectedWebsite) {
                 $product->websites()->sync($websiteIds);
             }
             $this->appendToSourceCatalog($product, $target);
+            PublicationCheck::track($product, $commit);
             $this->recordActivity('update', $product, "Memperbarui produk {$product->name}.");
         });
 
@@ -208,6 +211,7 @@ class ProductController extends Controller
         $selectedWebsite = $this->selectedWebsite($request, $websites);
         $this->ensureContentAccess($product, $websites, $selectedWebsite);
         $this->authorizeWebsitePermission('delete_product', $product->websites->modelKeys());
+        $commit = null;
         $alreadyRequested = false;
         $souvenir = $product->websites->firstWhere('domain', 'souvenirpernikahan.web.id');
         if ($souvenir && $product->source_url) {
@@ -229,7 +233,8 @@ class ProductController extends Controller
                 return back()->withErrors(['delete' => $error->getMessage()]);
             }
         }
-        DB::transaction(function () use ($product) {
+        DB::transaction(function () use ($product, $commit) {
+            PublicationCheck::track($product, $commit, true);
             $this->recordActivity('delete', $product, "Menghapus produk {$product->name}.");
             $product->delete();
         });

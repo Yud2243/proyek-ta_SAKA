@@ -13,6 +13,7 @@ class Kernel extends ConsoleKernel
     protected function schedule(Schedule $schedule): void
     {
         $schedule->command('saka:publish-scheduled-articles')->everyMinute()->withoutOverlapping(10);
+        $schedule->command('saka:verify-publications')->everyMinute()->withoutOverlapping(10);
         $schedule->command('saka:sync-articles')->everyMinute()->withoutOverlapping(10);
     }
 

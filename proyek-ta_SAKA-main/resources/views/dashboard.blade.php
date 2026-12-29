@@ -26,6 +26,23 @@
         @endforeach
     </dl>
 
+    @if ($checks->isNotEmpty())
+        <details class="my-4 rounded-xl border bg-white p-4">
+            <summary class="cursor-pointer font-semibold">Status publikasi terbaru</summary>
+            <ul class="mt-3 divide-y">
+                @foreach ($checks as $check)
+                    <li class="break-words py-2">
+                        <strong>{{ $check->removed ? 'Hapus' : 'Terbit' }} · {{ $check->caption }}</strong>
+                        <div class="text-sm">{{ $check->domain }} · {{ substr($check->commit_sha, 0, 8) }} ·
+                            {{ ['verified' => 'Terverifikasi', 'pending' => 'Menunggu verifikasi', 'unverified' => 'Belum terverifikasi'][$check->status] }}
+                            @if ($check->reason) ({{ $check->reason }}) @endif
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+        </details>
+    @endif
+
     <div class="ui-dashboard-columns">
         <section class="min-w-0" aria-labelledby="website-list-title" data-site-directory>
             <div class="ui-dashboard-directory-header">

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const handler = require('../../integrations/souvenir-pilot/api/catalog.js');
+const handler = require('../../../integrations/souvenir-pilot/api/catalog.js');
 
 function response() {
   return {

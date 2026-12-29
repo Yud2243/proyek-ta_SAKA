@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Support\PublicationCheck;
 use App\Models\ActivityLog;
+use App\Support\SitePublication;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\Website;
@@ -56,6 +58,7 @@ class ProductController extends Controller
             );
         }
 
+        $publication = app(SitePublication::class)->save($request, $website, $data, new Product);
         DB::transaction(function () use ($request, $website, &$product, $data) {
             $data['cover_image'] = $this->storeImage($request, 'cover_image');
             $product = Product::create($data);
@@ -64,7 +67,9 @@ class ProductController extends Controller
             $this->recordActivity('create', $product, "Menambahkan produk {$product->name} pada {$website->name}.");
         });
 
-        return response()->json(['data' => $this->productData($product->load('images'), $request)], 201);
+        PublicationCheck::track($product, $publication['commit_sha'] ?? null);
+
+        return response()->json(['publication' => $publication, 'data' => $this->productData($product->load('images'), $request)], 201);
     }
 
     public function show(Request $request, Website $website, Product $product)
@@ -88,7 +93,7 @@ class ProductController extends Controller
         }
 
         if (array_key_exists('slug', $data) || array_key_exists('name', $data)) {
-            $data['slug'] = $this->uniqueSlug($data['slug'] ?? $data['name'] ?? $product->slug, $product->id);
+            $data['slug'] = $this->uniqueSlug($data['slug'] ?? ($product->source_url ? $product->slug : ($data['name'] ?? $product->slug)), $product->id);
         }
 
         if (isset($validated['price_max'])) {
@@ -104,6 +109,7 @@ class ProductController extends Controller
             );
         }
 
+        $publication = app(SitePublication::class)->save($request, $website, $data, $product);
         DB::transaction(function () use ($request, $website, $product, $data) {
             if ($request->hasFile('cover_image')) {
                 $newPath = $this->storeImage($request, 'cover_image');
@@ -124,7 +130,9 @@ class ProductController extends Controller
             $this->recordActivity('update', $product, "Memperbarui produk {$product->name} pada {$website->name}.");
         });
 
-        return response()->json(['data' => $this->productData($product->fresh()->load('images'), $request)]);
+        PublicationCheck::track($product, $publication['commit_sha'] ?? null);
+
+        return response()->json(['publication' => $publication, 'data' => $this->productData($product->fresh()->load('images'), $request)]);
     }
 
     public function destroy(Website $website, Product $product)
@@ -132,6 +140,7 @@ class ProductController extends Controller
         $this->authorizePermission(request(), $website, 'delete_product');
         $product = $this->findProduct($website, $product);
 
+        $publication = app(SitePublication::class)->remove(request(), $website, $product);
         DB::transaction(function () use ($product, $website) {
             $this->recordActivity('delete', $product, "Menghapus produk {$product->name} dari {$website->name}.");
             $product->websites()->detach($website);
@@ -144,7 +153,9 @@ class ProductController extends Controller
             Storage::disk('public')->delete($paths);
         });
 
-        return response()->json(['message' => 'Produk berhasil dihapus dari SAKA. Website online tidak berubah.']);
+        PublicationCheck::track($product, $publication['commit_sha'] ?? null, true);
+
+        return response()->json(['message' => 'Konten dihapus dari SAKA.', 'publication' => $publication]);
     }
 
     private function validateProduct(Request $request, Website $website, ?Product $product = null): array

@@ -48,6 +48,13 @@ class SouvenirProductEdit
                 if ($newMax !== null && $newMax !== '') $changes['public_price_max'] = (float) $newMax;
             }
         }
+        if (array_key_exists('category', $data) && (string) $data['category'] !== (string) $product->category) {
+            $created = $this->github->readFile($repo, 'saka-created-content.json');
+            if (! isset(json_decode($created['content'] ?? '', true)['products'][$slug])) {
+                throw new DomainException('Kategori produk bawaan mengikuti halaman aslinya.');
+            }
+            $changes['details'] = ['category' => (string) $data['category']];
+        }
         if (! $changes && ! $image) return null;
 
         $file = $this->github->readFile($repo, 'saka-product-edits.json');
@@ -88,6 +95,7 @@ class SouvenirProductEdit
         $existing = $manifest['products'][$slug] ?? [];
         if (! is_array($existing)) throw new DomainException('Data produk di GitHub tidak valid.');
         if (array_key_exists('public_price', $changes)) unset($existing['public_price_max']);
+        if (isset($changes['details'])) $changes['details'] += $existing['details'] ?? [];
         $manifest['products'][$slug] = array_merge($existing, $changes);
         if (count($manifest['products']) > 10000) throw new DomainException('Data produk di GitHub terlalu besar.');
         $result = $this->github->writeFile($repo, 'saka-product-edits.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n", $file['sha'], 'Update product from SAKA Hub');

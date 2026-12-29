@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Support\PublicationCheck;
 use App\Models\ActivityLog;
+use App\Support\SitePublication;
 use App\Models\Article;
 use App\Models\Website;
 use App\Models\WebsiteRepository;
@@ -48,6 +50,7 @@ class ArticleController extends Controller
         $data['slug'] = $this->uniqueSlug($data['slug'] ?? $data['title']);
         $data['published_at'] = $data['status'] === 'published' ? ($data['published_at'] ?? now()) : null;
 
+        $publication = app(SitePublication::class)->save($request, $website, $data, new Article);
         DB::transaction(function () use ($request, $website, &$article, $data) {
             $data['cover_image'] = $this->storeCover($request);
             $article = Article::create($data);
@@ -55,7 +58,9 @@ class ArticleController extends Controller
             $this->recordActivity('create', $article, "Menambahkan artikel {$article->title} pada {$website->name}.");
         });
 
-        return response()->json(['data' => $this->articleData($article)], 201);
+        PublicationCheck::track($article, $publication['commit_sha'] ?? null);
+
+        return response()->json(['publication' => $publication, 'data' => $this->articleData($article)], 201);
     }
 
     public function show(Website $website, Article $article)
@@ -85,9 +90,10 @@ class ArticleController extends Controller
         }
 
         if (array_key_exists('slug', $data) || array_key_exists('title', $data)) {
-            $data['slug'] = $this->uniqueSlug($data['slug'] ?? $data['title'] ?? $article->slug, $article->id);
+            $data['slug'] = $this->uniqueSlug($data['slug'] ?? ($article->source_url ? $article->slug : ($data['title'] ?? $article->slug)), $article->id);
         }
 
+        $publication = app(SitePublication::class)->save($request, $website, $data, $article);
         DB::transaction(function () use ($request, $website, $article, $data) {
             if ($request->hasFile('cover_image')) {
                 $oldPath = $article->cover_image;
@@ -103,7 +109,9 @@ class ArticleController extends Controller
             $this->recordActivity('update', $article, "Memperbarui artikel {$article->title} pada {$website->name}.");
         });
 
-        return response()->json(['data' => $this->articleData($article->fresh())]);
+        PublicationCheck::track($article, $publication['commit_sha'] ?? null);
+
+        return response()->json(['publication' => $publication, 'data' => $this->articleData($article->fresh())]);
     }
 
     public function destroy(Website $website, Article $article)
@@ -111,6 +119,7 @@ class ArticleController extends Controller
         $this->authorizePermission(request(), $website, 'delete_article');
         $article = $this->findArticle($website, $article);
 
+        $publication = app(SitePublication::class)->remove(request(), $website, $article);
         DB::transaction(function () use ($article, $website) {
             $this->recordActivity('delete', $article, "Menghapus artikel {$article->title} dari {$website->name}.");
             $article->websites()->detach($website);
@@ -125,7 +134,9 @@ class ArticleController extends Controller
             }
         });
 
-        return response()->json(['message' => 'Artikel berhasil dihapus dari SAKA. Website online tidak berubah.']);
+        PublicationCheck::track($article, $publication['commit_sha'] ?? null, true);
+
+        return response()->json(['message' => 'Konten dihapus dari SAKA.', 'publication' => $publication]);
     }
 
     public function importMarkdown(Request $request, Website $website)
@@ -175,6 +186,15 @@ class ArticleController extends Controller
         $article = $this->findArticle($website, $article);
         $repository = $website->repository;
         abort_unless($repository, 422, 'Repository GitHub belum dikonfigurasi.');
+
+        if (SitePublication::supports($website)) {
+            $changes = ['status' => 'published', 'published_at' => $article->published_at ?? now()];
+            $result = app(SitePublication::class)->save($request, $website, $changes, $article);
+            $article->update($changes);
+            PublicationCheck::track($article, $result['commit_sha'] ?? null);
+            $this->recordActivity('publish', $article, "Mengirim artikel {$article->slug} ke website.");
+            return response()->json(['data' => ['article' => $this->articleData($article->fresh())] + $result], 202);
+        }
 
         $path = $this->articlePath($repository, $article);
         $content = $this->toMarkdown($article);

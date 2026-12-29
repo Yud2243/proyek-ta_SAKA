@@ -28,7 +28,7 @@ class SouvenirContentCreate
 
     public static function target(array $websiteIds): ?Website
     {
-        $domains = [...array_keys(config('saka-static-sites', [])), 'souvenirpernikahan.web.id', 'totebag.my.id'];
+        $domains = [...array_keys(config('saka-static-sites', [])), 'souvenirpernikahan.web.id'];
 
         return Website::with('repository')->whereIn('id', $websiteIds)->whereIn('domain', $domains)->first();
     }
@@ -72,9 +72,6 @@ class SouvenirContentCreate
         $url = parse_url((string) $content->source_url) ?: [];
         $host = strtolower($url['host'] ?? '');
         $site = $content->websites->firstWhere('domain', preg_replace('/^www\./', '', $host));
-        if ($site?->domain === 'totebag.my.id') {
-            throw new DomainException('Repository GitHub Totebag belum terhubung. Perubahan publik belum dapat dikirim.');
-        }
         $profile = $site ? (config('saka-static-sites', [])[$site->domain] ?? null) : null;
         if (! $profile) {
             return null;
@@ -126,7 +123,7 @@ class SouvenirContentCreate
                 throw new DomainException('Waktu publikasi artikel belum tiba.');
             }
             $item = $manifest[$type][$slug];
-            $fields = $type === 'products' ? ['name', 'description'] : ['title', 'excerpt', 'content', 'meta_title', 'meta_description'];
+            $fields = $type === 'products' ? ['name', 'description', 'category'] : ['title', 'excerpt', 'content', 'meta_title', 'meta_description', 'category'];
             foreach ($fields as $field) {
                 if (array_key_exists($field, $changes)) {
                     $item[$field] = (string) $changes[$field];
@@ -288,6 +285,9 @@ class SouvenirContentCreate
         } elseif (isset($changes['public_price_max']) || (array_key_exists('public_price', $changes) && $product->public_price !== null)) {
             throw new DomainException('Isi harga publik untuk menyimpan perubahan harga di website ini.');
         }
+        if (array_key_exists('category', $changes) && $changes['category'] !== $product->category) {
+            $edit['category'] = (string) $changes['category'];
+        }
         if (! $edit && ! $image) {
             return null;
         }
@@ -299,8 +299,15 @@ class SouvenirContentCreate
         $editor = new ImportedProductPage;
         $updated = $editor->update($page['content'], $site->domain, $edit);
         if ($image) {
-            $updated = $editor->update($updated, $site->domain, ['image' => $this->uploadImage($repo, $image)]);
+            $edit['image'] = $this->uploadImage($repo, $image);
+            $updated = $editor->update($updated, $site->domain, ['image' => $edit['image']]);
         }
+        // Keep a public-only delta alongside imported HTML for the catalog builder.
+        $pattern = '~<meta name="saka-product-edit" content="([A-Za-z0-9+/=]+)">~';
+        $previous = preg_match($pattern, $updated, $match) ? json_decode(base64_decode($match[1]), true) : [];
+        $encoded = base64_encode(json_encode(array_replace($previous ?: [], $edit), JSON_THROW_ON_ERROR));
+        $tag = '<meta name="saka-product-edit" content="'.$encoded.'">';
+        $updated = $previous ? preg_replace($pattern, $tag, $updated, 1) : preg_replace('~</head>~i', $tag.'</head>', $updated, 1);
         if ($updated === $page['content']) {
             return ['commit_sha' => null];
         }
@@ -383,13 +390,18 @@ class SouvenirContentCreate
             return null;
         }
         $folder = $type === 'products' ? $profile['products'] : 'blog';
-        if (in_array($slug, ['index', 'blog', 'paket', 'produk'], true) || isset($manifest[$type][$slug]) || in_array($slug, $deletedData['slugs'], true)
+        if (in_array($slug, $manifest[$type === 'products' ? 'deletedProducts' : 'deletedArticles'] ?? [], true)
+            || in_array($slug, ['index', 'blog', 'paket', 'produk'], true) || isset($manifest[$type][$slug]) || in_array($slug, $deletedData['slugs'], true)
             || ($type === 'articles' && isset($manifest['scheduledArticles'][$slug]))
             || $this->github->readFile($repo, $folder.'/'.$slug.'.html')) {
             throw new DomainException('URL sudah digunakan atau pernah dihapus di website. Pilih URL lain.');
         }
         if ($type === 'products') {
             $item = ['name' => (string) ($data['name'] ?? ''), 'description' => (string) ($data['description'] ?? '')];
+            if (isset($data['category'])) {
+                if ($wedding) $item['details'] = ['category' => (string) $data['category']];
+                else $item['category'] = (string) $data['category'];
+            }
             if (mb_strlen($item['description']) > 10000) throw new DomainException('Deskripsi maksimal 10.000 karakter untuk website.');
             if (isset($data['public_price'])) $item['public_price'] = (float) $data['public_price'];
             if (isset($data['public_price_max'])) {
@@ -398,6 +410,8 @@ class SouvenirContentCreate
             }
         } else {
             $item = ['title' => (string) ($data['title'] ?? ''), 'excerpt' => (string) ($data['excerpt'] ?? ''), 'content' => (string) ($data['content'] ?? '')];
+            if (isset($data['category'])) $item['category'] = (string) $data['category'];
+            if (isset($data['published_at'])) $item['published_at'] = Carbon::parse($data['published_at'])->toIso8601String();
             if ($publicationKey) {
                 $item['publication_key'] = $publicationKey;
             }

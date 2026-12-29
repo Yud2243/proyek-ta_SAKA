@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\RecordsActivity;
 use App\Http\Controllers\Concerns\StoresCoverImages;
 use App\Http\Controllers\Concerns\UsesWebsiteContext;
+use App\Support\PublicationCheck;
 use App\Models\Article;
 use App\Models\ArticleSchedule;
 use App\Models\Website;
@@ -109,6 +110,7 @@ class ArticleController extends Controller
                 $data += $this->coverAttributes($request, 'articles');
                 $article = Article::create($data);
                 $article->websites()->sync($websiteIds);
+                PublicationCheck::track($article, $result['commit_sha'] ?? null);
                 $this->recordActivity('create', $article, "Menambahkan artikel {$article->title}.");
             });
         } catch (DomainException $error) {
@@ -190,6 +192,7 @@ class ArticleController extends Controller
                     $article->websites()->sync($websiteIds);
                 }
                 $article->publicationSchedule()->delete();
+                PublicationCheck::track($article, $result['commit_sha'] ?? null);
                 $this->recordActivity('update', $article, "Memperbarui artikel {$article->title}.");
             });
         } catch (DomainException $error) {
@@ -227,7 +230,7 @@ class ArticleController extends Controller
                 if ($schedule->hide_until_publish) {
                     $this->authorizeWebsitePermission('publish_article', $schedule->website_ids);
                     try {
-                        $publisher->changeScheduledVisibility($article, $request->user(), false);
+                        PublicationCheck::track($article, $publisher->changeScheduledVisibility($article, $request->user(), false));
                     } catch (DomainException $error) {
                         return back()->withErrors(['scheduled_at' => $error->getMessage()]);
                     }
@@ -269,7 +272,8 @@ class ArticleController extends Controller
                 return back()->withErrors(['delete' => $error->getMessage()]);
             }
         }
-        DB::transaction(function () use ($article) {
+        DB::transaction(function () use ($article, $commit) {
+            PublicationCheck::track($article, $commit, true);
             $this->recordActivity('delete', $article, "Menghapus artikel {$article->title}.");
             $article->delete();
         });

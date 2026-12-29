@@ -33,7 +33,11 @@ class DashboardController extends Controller
             ->take(8)
             ->get();
 
-        return view('dashboard', compact('websites', 'coverUrls', 'products', 'articles', 'activities'));
+        $checks = \Illuminate\Support\Facades\DB::table('publication_checks')
+            ->whereIn('website_id', $websiteIds)->where('status', '!=', 'superseded')
+            ->latest('id')->limit(8)->get();
+
+        return view('dashboard', compact('checks', 'websites', 'coverUrls', 'products', 'articles', 'activities'));
     }
 
     private function coverUrls(array $websiteIds): array
